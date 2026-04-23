@@ -27,13 +27,17 @@ VAD_MODEL_PATH = BASE_DIR / "models" / "asr" / "sherpa" / "silero_vad.onnx"
 DEFAULT_RECORD_DEVICE_KEYWORD = "USB PnP Sound Device"
 DEFAULT_SAMPLE_RATE = 16000
 DEFAULT_CHANNELS = 1
-DEFAULT_CHUNK_SIZE = 1024
+DEFAULT_CHUNK_SIZE = 512
 DEFAULT_COOLDOWN_SEC = 1.5
 DEFAULT_MAX_SPEECH_SEC = 8.0
-DEFAULT_MIN_SPEECH_SEC = 0.3
-DEFAULT_SILENCE_SEC = 0.6
-DEFAULT_VAD_THRESHOLD = 0.35
+DEFAULT_MIN_SPEECH_SEC = 0.18
+DEFAULT_SILENCE_SEC = 0.22
+DEFAULT_VAD_THRESHOLD = 0.18
 DEFAULT_INPUT_GAIN = 1.0
+DEFAULT_AUTO_GAIN_ENABLED = True
+DEFAULT_AUTO_GAIN_TARGET_RMS = 0.08
+DEFAULT_AUTO_GAIN_MAX_BOOST = 4.0
+DEFAULT_AUTO_GAIN_MIN_RMS = 0.01
 DEFAULT_DEBUG_LOG_INTERVAL_SEC = 1.0
 DEFAULT_DEBUG_DUMP_DIR = Path("/tmp/gimbal_voice_debug")
 
@@ -60,6 +64,10 @@ class VoiceRuntimeConfig:
     silence_sec: float = DEFAULT_SILENCE_SEC
     vad_threshold: float = DEFAULT_VAD_THRESHOLD
     input_gain: float = DEFAULT_INPUT_GAIN
+    auto_gain_enabled: bool = DEFAULT_AUTO_GAIN_ENABLED
+    auto_gain_target_rms: float = DEFAULT_AUTO_GAIN_TARGET_RMS
+    auto_gain_max_boost: float = DEFAULT_AUTO_GAIN_MAX_BOOST
+    auto_gain_min_rms: float = DEFAULT_AUTO_GAIN_MIN_RMS
     asr_num_threads: int = DEFAULT_ASR_NUM_THREADS
     vad_buffer_sec: float = DEFAULT_VAD_BUFFER_SEC
     retry_interval_sec: float = DEFAULT_RETRY_INTERVAL_SEC
@@ -95,6 +103,12 @@ class VoiceRuntimeConfig:
             raise ValueError("vad_threshold 必须在 0 和 1 之间")
         if self.input_gain <= 0:
             raise ValueError("input_gain 必须大于 0")
+        if self.auto_gain_target_rms <= 0:
+            raise ValueError("auto_gain_target_rms 必须大于 0")
+        if self.auto_gain_max_boost <= 0:
+            raise ValueError("auto_gain_max_boost 必须大于 0")
+        if self.auto_gain_min_rms < 0:
+            raise ValueError("auto_gain_min_rms 不能小于 0")
         if self.asr_num_threads <= 0:
             raise ValueError("asr_num_threads 必须大于 0")
         if self.vad_buffer_sec <= 0:

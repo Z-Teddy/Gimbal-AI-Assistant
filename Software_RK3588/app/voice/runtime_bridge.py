@@ -33,6 +33,11 @@ class VoiceRuntimeEvent:
     text: str
     action: str
     queued_at: float
+    segment_ready_at_monotonic: float = 0.0
+    recognized_at_monotonic: float = 0.0
+    asr_latency_ms: float = 0.0
+    resolve_latency_ms: float = 0.0
+    pipeline_latency_ms: float = 0.0
     segment_path: str = ""
 
 
@@ -56,6 +61,11 @@ class VoiceCommandBridge:
         *,
         text: str = "",
         action: str = "",
+        segment_ready_at_monotonic: float = 0.0,
+        recognized_at_monotonic: float = 0.0,
+        asr_latency_ms: float = 0.0,
+        resolve_latency_ms: float = 0.0,
+        pipeline_latency_ms: float = 0.0,
         segment_path: str = "",
     ) -> bool:
         if command == VoiceCommand.UNKNOWN:
@@ -67,6 +77,11 @@ class VoiceCommandBridge:
                 text=text,
                 action=action or dispatch_command(command),
                 queued_at=time.monotonic(),
+                segment_ready_at_monotonic=segment_ready_at_monotonic,
+                recognized_at_monotonic=recognized_at_monotonic,
+                asr_latency_ms=asr_latency_ms,
+                resolve_latency_ms=resolve_latency_ms,
+                pipeline_latency_ms=pipeline_latency_ms,
                 segment_path=segment_path,
             )
         )
@@ -80,6 +95,11 @@ class VoiceCommandBridge:
             result.command,
             text=result.text,
             action=result.raw_action,
+            segment_ready_at_monotonic=getattr(result, "segment_ready_at_monotonic", 0.0),
+            recognized_at_monotonic=getattr(result, "recognized_at_monotonic", 0.0),
+            asr_latency_ms=getattr(result, "asr_latency_ms", 0.0),
+            resolve_latency_ms=getattr(result, "resolve_latency_ms", 0.0),
+            pipeline_latency_ms=getattr(result, "pipeline_latency_ms", 0.0),
             segment_path=getattr(result, "segment_path", ""),
         )
 

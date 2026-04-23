@@ -1,0 +1,92 @@
+{
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "intent_type": {"const": "SET_MODE"},
+        "target_mode": {"enum": ["TRACK", "HOLD", "SCAN", "RETURN_HOME"]},
+        "camera_action": {"type": "null"},
+        "confidence": {"type": "number"},
+        "reply_text": {"type": "string"},
+        "rejection_reason": {"type": "string"},
+        "metadata": {"type": "object"}
+      },
+      "required": [
+        "intent_type",
+        "target_mode",
+        "camera_action",
+        "confidence",
+        "reply_text",
+        "rejection_reason",
+        "metadata"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "intent_type": {"const": "CAMERA_CONTROL"},
+        "target_mode": {"type": "null"},
+        "camera_action": {"enum": ["OPEN", "CLOSE"]},
+        "confidence": {"type": "number"},
+        "reply_text": {"type": "string"},
+        "rejection_reason": {"type": "string"},
+        "metadata": {"type": "object"}
+      },
+      "required": [
+        "intent_type",
+        "target_mode",
+        "camera_action",
+        "confidence",
+        "reply_text",
+        "rejection_reason",
+        "metadata"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "intent_type": {"enum": ["UNKNOWN", "REJECTED"]},
+        "target_mode": {"type": "null"},
+        "camera_action": {"type": "null"},
+        "confidence": {"type": "number"},
+        "reply_text": {"type": "string"},
+        "rejection_reason": {"type": "string"},
+        "metadata": {"type": "object"}
+      },
+      "required": [
+        "intent_type",
+        "target_mode",
+        "camera_action",
+        "confidence",
+        "reply_text",
+        "rejection_reason",
+        "metadata"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "intent_type": {"const": "QUERY_STATUS"},
+        "target_mode": {"type": "null"},
+        "camera_action": {"type": "null"},
+        "confidence": {"type": "number"},
+        "reply_text": {"type": "string"},
+        "rejection_reason": {"type": "string"},
+        "metadata": {"type": "object"}
+      },
+      "required": [
+        "intent_type",
+        "target_mode",
+        "camera_action",
+        "confidence",
+        "reply_text",
+        "rejection_reason",
+        "metadata"
+      ],
+      "additionalProperties": false
+    }
+  ]
+}

@@ -1,5 +1,12 @@
 #!/usr/bin/env python3
 
+"""
+@File    : test_retinaface_rknn.py
+@Author  : Z-Teddy
+@Brief   : RetinaFace RKNNLite 单图 smoke test
+@Repo    : https://github.com/Z-Teddy/Gimbal-AI-Assistant
+"""
+
 from __future__ import annotations
 
 import argparse

@@ -25,6 +25,7 @@ detector:
     nms_threshold: 0.4
     draw_landmarks: false
     bg_color: 114
+    rknn_log_level: 0
 
 protocol:
   heartbeat_enabled: false
@@ -62,16 +63,59 @@ voice:
   cooldown_sec: 1.5
   debug: false
   max_speech_sec: 8.0
+  chunk_size: 512
   vad_threshold: 0.35
   min_speech_sec: 0.3
   silence_sec: 0.6
   input_gain: 1.0
+  auto_gain_enabled: true
+  auto_gain_target_rms: 0.08
+  auto_gain_max_boost: 4.0
+  auto_gain_min_rms: 0.01
   override:
     track_sec: 2.5
     hold_sec: 10.0
     scan_sec: 5.0
     home_sec: 3.0
     log_blocked_transitions: true
+  semantic:
+    enabled: false
+    mode: "strict_command"
+    backend: "mock"
+    allow_status_query: false
+    reject_unknown: true
+    log_intents: true
+    llama_cpp:
+      enabled: false
+      executable: ""
+      model_path: ""
+      max_tokens: 96
+      temperature: 0.0
+      timeout_sec: 8.0
+      prompt_via_stdin: false
+      extra_args: []
+      fallback_to_mock: true
+    rkllm:
+      enabled: false
+      runtime_path: ""
+      model_path: ""
+      max_context_len: 2048
+      max_new_tokens: 128
+      top_k: 1
+      top_p: 0.9
+      temperature: 0.0
+      repeat_penalty: 1.1
+      frequency_penalty: 0.0
+      presence_penalty: 0.0
+      mirostat: 0
+      mirostat_tau: 5.0
+      mirostat_eta: 0.1
+      logprobs: false
+      top_logprobs: 0
+      use_gpu: false
+      num_npu_core: 1
+      timeout_sec: 15.0
+      fallback_to_mock: true
 
 logging:
   level: "INFO"

@@ -1,3 +1,10 @@
+"""
+@File    : decode_wav.py
+@Author  : Z-Teddy
+@Brief   : 离线 WAV 文件转写小工具
+@Repo    : https://github.com/Z-Teddy/Gimbal-AI-Assistant
+"""
+
 import sys
 from pathlib import Path
 

@@ -1,3 +1,10 @@
+"""
+@File    : base.py
+@Author  : Z-Teddy
+@Brief   : detector 抽象基类与统一检测结果对象
+@Repo    : https://github.com/Z-Teddy/Gimbal-AI-Assistant
+"""
+
 from __future__ import annotations
 
 from abc import ABC, abstractmethod

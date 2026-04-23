@@ -14,7 +14,7 @@ import threading
 import time
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Callable, Optional
+from typing import Any, Callable, Optional
 
 import numpy as np
 import soundfile as sf
@@ -27,7 +27,7 @@ except ImportError as exc:  # pragma: no cover - 依赖缺失时给出更清晰�
 from app.voice.asr_runner import decode_samples
 from app.voice.command_parser import VoiceCommand, parse_command
 from app.voice.config import DEFAULT_RECORD_DEVICE_KEYWORD, VoiceRuntimeConfig
-from app.voice.dispatcher import dispatch_command
+from app.voice.wake_word import WakeWordGate
 
 
 _CARD_LINE_RE = re.compile(r"^card\s+(\d+):")
@@ -37,6 +37,33 @@ class AudioDeviceNotFoundError(RuntimeError):
     """未找到指定录音设备。"""
 
 
+def apply_audio_gain(
+    samples,
+    *,
+    input_gain: float,
+    auto_gain_enabled: bool,
+    auto_gain_target_rms: float,
+    auto_gain_max_boost: float,
+    auto_gain_min_rms: float,
+) -> np.ndarray:
+    """对音频做直流偏置去除、固定增益与温和自动增益。"""
+    waveform = np.asarray(samples, dtype=np.float32)
+    if waveform.size == 0:
+        return waveform.reshape(-1)
+
+    waveform = waveform - float(np.mean(waveform))
+    if input_gain != 1.0:
+        waveform = waveform * float(input_gain)
+
+    if auto_gain_enabled:
+        rms = float(np.sqrt(np.mean(np.square(waveform)))) if waveform.size else 0.0
+        if auto_gain_min_rms < rms < auto_gain_target_rms:
+            boost = min(float(auto_gain_target_rms) / max(rms, 1e-6), float(auto_gain_max_boost))
+            waveform = waveform * boost
+
+    return np.clip(waveform, -1.0, 1.0).astype(np.float32, copy=False)
+
+
 @dataclass(frozen=True)
 class VoiceRecognitionResult:
     text: str
@@ -44,9 +71,21 @@ class VoiceRecognitionResult:
     action: str
     raw_action: str
     speech_duration_sec: float
+    segment_ready_at_monotonic: float = 0.0
+    recognized_at_monotonic: float = 0.0
+    asr_latency_ms: float = 0.0
+    resolve_latency_ms: float = 0.0
+    pipeline_latency_ms: float = 0.0
     device: str = ""
     suppressed: bool = False
     segment_path: str = ""
+    status_label: str = ""
+    route_source: str = ""
+    resolution_detail: str = ""
+    fallback_used: bool = False
+    utterance_route: str = ""
+    reply_text: str = ""
+    reply_source: str = ""
 
 
 class VoiceRealtimeListener:
@@ -63,6 +102,9 @@ class VoiceRealtimeListener:
         *,
         device_keyword: Optional[str] = None,
         cooldown_sec: Optional[float] = None,
+        command_resolver: Optional[Any] = None,
+        activity_callback: Optional[Callable[[str, bool], None]] = None,
+        wake_word_gate: Optional[WakeWordGate] = None,
         debug: bool = False,
     ):
         config = runtime_config or VoiceRuntimeConfig()
@@ -89,7 +131,20 @@ class VoiceRealtimeListener:
         self._pcm_remainder = b""
         self._vad_input_buffer = np.empty((0,), dtype=np.float32)
         self._segment_index = 0
+        self._last_wake_reject_log_at = 0.0
+        self._pause_lock = threading.Lock()
+        self._capture_paused = False
+        self._capture_suspend_until = 0.0
+        self._capture_pause_reason = ""
+        self._vad_reset_requested = False
         self._debug_dump_dir = Path(self.config.debug_dump_dir)
+        if command_resolver is None:
+            from app.voice.semantic_resolver import VoiceCommandResolver
+
+            command_resolver = VoiceCommandResolver()
+        self._command_resolver = command_resolver
+        self._activity_callback = activity_callback
+        self._wake_word_gate = wake_word_gate or WakeWordGate()
         if self.debug:
             self._debug_dump_dir.mkdir(parents=True, exist_ok=True)
 
@@ -130,14 +185,38 @@ class VoiceRealtimeListener:
         self._stop_event.set()
         self._stop_recorder()
 
+    def set_capture_paused(self, paused: bool, *, reason: str = "") -> None:
+        with self._pause_lock:
+            self._capture_paused = bool(paused)
+            if paused:
+                self._capture_pause_reason = str(reason or "external_pause")
+                self._vad_reset_requested = True
+            elif time.monotonic() >= self._capture_suspend_until:
+                self._capture_pause_reason = ""
+
+    def suspend_capture_for(self, duration_sec: float, *, reason: str = "") -> None:
+        duration_sec = max(0.0, float(duration_sec))
+        if duration_sec <= 0.0:
+            return
+        now = time.monotonic()
+        with self._pause_lock:
+            self._capture_suspend_until = max(self._capture_suspend_until, now + duration_sec)
+            self._capture_pause_reason = str(reason or "external_suspend")
+            self._vad_reset_requested = True
+
     def process_segment_samples(
         self,
         samples,
         *,
         sample_rate: Optional[int] = None,
         device: str = "",
+        segment_ready_at_monotonic: float = 0.0,
     ) -> Optional[VoiceRecognitionResult]:
         """对完整语音段执行 ASR -> 命令解析 -> 动作派发。"""
+        pipeline_started_at = time.monotonic()
+        if segment_ready_at_monotonic <= 0.0:
+            segment_ready_at_monotonic = pipeline_started_at
+
         rate = int(sample_rate or self.config.sample_rate)
         waveform = np.asarray(samples, dtype=np.float32).reshape(-1)
         if waveform.size == 0:
@@ -149,19 +228,74 @@ class VoiceRealtimeListener:
                 self.logger.debug("忽略过短语音段: %.3fs", speech_duration_sec)
             return None
 
+        asr_started_at = time.monotonic()
         try:
             text = decode_samples(waveform, rate).strip()
         except Exception as exc:
             self.logger.exception("ASR 识别失败: %s", exc)
             return None
+        asr_finished_at = time.monotonic()
 
         if not text:
             if self.debug:
                 self.logger.debug("ASR 结果为空，忽略本次语音段。")
             return None
 
-        command = parse_command(text)
-        raw_action = dispatch_command(command)
+        wake_decision = self._wake_word_gate.evaluate(text)
+        resolution = None
+        if not wake_decision.accepted:
+            if wake_decision.wake_only and wake_decision.reply_text:
+                recognized_at_monotonic = time.monotonic()
+                return VoiceRecognitionResult(
+                    text=text,
+                    command=VoiceCommand.UNKNOWN,
+                    action="noop",
+                    raw_action="noop",
+                    speech_duration_sec=speech_duration_sec,
+                    segment_ready_at_monotonic=segment_ready_at_monotonic,
+                    recognized_at_monotonic=recognized_at_monotonic,
+                    asr_latency_ms=max(0.0, (asr_finished_at - asr_started_at) * 1000.0),
+                    resolve_latency_ms=0.0,
+                    pipeline_latency_ms=max(
+                        0.0,
+                        (recognized_at_monotonic - segment_ready_at_monotonic) * 1000.0,
+                    ),
+                    device=device,
+                    suppressed=False,
+                    segment_path=self._dump_debug_segment(waveform, rate) if self.debug else "",
+                    status_label="WAKE_READY",
+                    route_source="wake_word",
+                    resolution_detail=wake_decision.reason,
+                    fallback_used=False,
+                    utterance_route="WAKE_WORD",
+                    reply_text=wake_decision.reply_text,
+                    reply_source="wake_word",
+                )
+            resolve_started_at = time.monotonic()
+            resolution = self._resolve_prewake_command(text)
+            if resolution is not None:
+                resolve_finished_at = time.monotonic()
+            else:
+                if self.debug:
+                    self.logger.debug("唤醒词未命中，忽略本次语音段: text=%s", text)
+                else:
+                    now = time.monotonic()
+                    if now - self._last_wake_reject_log_at >= 1.0:
+                        self._last_wake_reject_log_at = now
+                        self.logger.info(
+                            "唤醒词未命中，已忽略本次语音: asr=%s reason=%s",
+                            text,
+                            wake_decision.reason,
+                        )
+                return None
+        else:
+            text = wake_decision.text or text
+            resolve_started_at = time.monotonic()
+            resolution = self._resolve_wake_session_text(text)
+            resolve_finished_at = time.monotonic()
+
+        command = resolution.command
+        raw_action = resolution.raw_action
         segment_path = self._dump_debug_segment(waveform, rate) if self.debug else ""
 
         suppressed = False
@@ -174,33 +308,72 @@ class VoiceRealtimeListener:
             self._last_action = raw_action
             self._last_action_at = time.monotonic()
 
+        recognized_at_monotonic = time.monotonic()
         result = VoiceRecognitionResult(
             text=text,
             command=command,
             action=final_action,
             raw_action=raw_action,
             speech_duration_sec=speech_duration_sec,
+            segment_ready_at_monotonic=segment_ready_at_monotonic,
+            recognized_at_monotonic=recognized_at_monotonic,
+            asr_latency_ms=max(0.0, (asr_finished_at - asr_started_at) * 1000.0),
+            resolve_latency_ms=max(0.0, (resolve_finished_at - resolve_started_at) * 1000.0),
+            pipeline_latency_ms=max(0.0, (recognized_at_monotonic - segment_ready_at_monotonic) * 1000.0),
             device=device,
             suppressed=suppressed,
             segment_path=segment_path,
+            status_label=resolution.status_label or command.value,
+            route_source=resolution.route_source,
+            resolution_detail=resolution.detail,
+            fallback_used=resolution.fallback_used,
+            utterance_route=resolution.utterance_route,
+            reply_text=resolution.reply_text,
+            reply_source=resolution.reply_source,
         )
 
         log_method = self.logger.info
-        if command == VoiceCommand.UNKNOWN:
+        if result.status_label in {"UNKNOWN", "REJECTED"}:
             log_method = self.logger.warning
 
         log_method(
-            "语音识别完成: text=%s cmd=%s action=%s suppressed=%s duration=%.2fs",
+            "语音识别完成: text=%s route=%s status=%s cmd=%s action=%s suppressed=%s source=%s fallback=%s detail=%s reply=%s speech=%.2fs asr=%.1fms resolve=%.1fms pipeline=%.1fms",
             result.text,
+            result.utterance_route or "-",
+            result.status_label,
             result.command.value,
             result.action,
             result.suppressed,
+            result.route_source or "-",
+            result.fallback_used,
+            result.resolution_detail or "-",
+            (result.reply_text[:60] + "...") if len(result.reply_text) > 60 else (result.reply_text or "-"),
             result.speech_duration_sec,
+            result.asr_latency_ms,
+            result.resolve_latency_ms,
+            result.pipeline_latency_ms,
         )
         if self.debug and result.segment_path:
             self.logger.debug("voice_segment=%s", result.segment_path)
 
         return result
+
+    def _resolve_prewake_command(self, text: str):
+        if hasattr(self._command_resolver, "resolve_prewake"):
+            resolution = self._command_resolver.resolve_prewake(text)
+            if resolution.command != VoiceCommand.UNKNOWN:
+                return resolution
+            return None
+
+        command = parse_command(text)
+        if command == VoiceCommand.UNKNOWN:
+            return None
+        return self._command_resolver.resolve(text)
+
+    def _resolve_wake_session_text(self, text: str):
+        if hasattr(self._command_resolver, "resolve_wake_session"):
+            return self._command_resolver.resolve_wake_session(text)
+        return self._command_resolver.resolve(text)
 
     def run_forever(
         self,
@@ -263,13 +436,17 @@ class VoiceRealtimeListener:
 
         if self.debug:
             self.logger.debug(
-                "录音命令已启动: chunk=%s sample_rate=%s channels=%s vad_window=%s vad_threshold=%.2f input_gain=%.1fx min_speech=%.2fs max_speech=%.2fs silence=%.2fs",
+                "录音命令已启动: chunk=%s sample_rate=%s channels=%s vad_window=%s vad_threshold=%.2f input_gain=%.1fx auto_gain=%s target_rms=%.3f max_boost=%.1fx min_rms=%.3f min_speech=%.2fs max_speech=%.2fs silence=%.2fs",
                 self.config.chunk_size,
                 self.config.sample_rate,
                 self.config.channels,
                 self._vad_window_size,
                 self.config.vad_threshold,
                 self.config.input_gain,
+                self.config.auto_gain_enabled,
+                self.config.auto_gain_target_rms,
+                self.config.auto_gain_max_boost,
+                self.config.auto_gain_min_rms,
                 self.config.min_speech_sec,
                 self.config.max_speech_sec,
                 self.config.silence_sec,
@@ -321,6 +498,8 @@ class VoiceRealtimeListener:
         device: str,
         result_handler: Callable[[VoiceRecognitionResult], None],
     ) -> None:
+        if self._apply_capture_control():
+            return
         # 这里按块推进一个简单状态机:
         # idle -> speech_started -> buffering -> speech_end -> decode -> cooldown
         if self._vad_input_buffer.size == 0:
@@ -330,6 +509,8 @@ class VoiceRealtimeListener:
 
         offset = 0
         while offset + self._vad_window_size <= buffered.size:
+            if self._apply_capture_control():
+                return
             window = buffered[offset : offset + self._vad_window_size]
             self._window_count += 1
             self._consume_vad_window(window, device, result_handler)
@@ -370,11 +551,13 @@ class VoiceRealtimeListener:
             segment = self._vad.front
             segment_samples = np.asarray(segment.samples, dtype=np.float32).copy()
             self._vad.pop()
+            segment_ready_at_monotonic = time.monotonic()
 
             result = self.process_segment_samples(
                 segment_samples,
                 sample_rate=self.config.sample_rate,
                 device=device,
+                segment_ready_at_monotonic=segment_ready_at_monotonic,
             )
             if result is not None:
                 result_handler(result)
@@ -429,6 +612,10 @@ class VoiceRealtimeListener:
                     str(self.config.sample_rate),
                     "-c",
                     str(self.config.channels),
+                    "--buffer-size",
+                    str(self.config.chunk_size * 4),
+                    "--period-size",
+                    str(self.config.chunk_size),
                     "-t",
                     "raw",
                 ],
@@ -472,11 +659,14 @@ class VoiceRealtimeListener:
         if samples.size == 0:
             return samples
 
-        # 去掉轻微直流偏置，再做软件增益，帮助低电平 USB 麦克风更容易触发 VAD。
-        samples = samples - float(np.mean(samples))
-        if self.config.input_gain != 1.0:
-            samples = np.clip(samples * float(self.config.input_gain), -1.0, 1.0)
-        return samples.astype(np.float32, copy=False)
+        return apply_audio_gain(
+            samples,
+            input_gain=self.config.input_gain,
+            auto_gain_enabled=self.config.auto_gain_enabled,
+            auto_gain_target_rms=self.config.auto_gain_target_rms,
+            auto_gain_max_boost=self.config.auto_gain_max_boost,
+            auto_gain_min_rms=self.config.auto_gain_min_rms,
+        )
 
     @staticmethod
     def _read_stderr(process) -> str:
@@ -488,12 +678,47 @@ class VoiceRealtimeListener:
             return ""
         return data.decode("utf-8", errors="ignore").strip()
 
+    def _is_capture_paused(self, *, now: float = None) -> bool:
+        now = time.monotonic() if now is None else float(now)
+        with self._pause_lock:
+            if self._capture_paused:
+                return True
+            if now < self._capture_suspend_until:
+                return True
+            if self._capture_suspend_until > 0.0:
+                self._capture_suspend_until = 0.0
+                self._capture_pause_reason = ""
+        return False
+
+    def _apply_capture_control(self, *, now: float = None) -> bool:
+        now = time.monotonic() if now is None else float(now)
+        should_reset = False
+        with self._pause_lock:
+            paused = self._capture_paused or now < self._capture_suspend_until
+            if self._capture_suspend_until > 0.0 and now >= self._capture_suspend_until:
+                self._capture_suspend_until = 0.0
+                if not self._capture_paused:
+                    self._capture_pause_reason = ""
+            if self._vad_reset_requested:
+                should_reset = True
+                self._vad_reset_requested = False
+
+        if should_reset:
+            self._reset_vad()
+
+        return paused
+
     def _set_state(self, state: str) -> None:
         if state == self._state:
             return
         if self.debug:
             self.logger.debug("voice_state=%s", state)
         self._state = state
+        if self._activity_callback is not None:
+            try:
+                self._activity_callback(state, state in {"speech_started", "buffering", "speech_end", "decode"})
+            except Exception:
+                self.logger.debug("voice activity callback failed", exc_info=True)
 
     def _maybe_log_chunk_stats(self, bytes_read: int, rms: float, peak: float) -> None:
         if not self.debug:

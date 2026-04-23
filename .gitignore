@@ -6,6 +6,21 @@ __pycache__/
 venv/
 .env
 .vscode/
+.idea/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+htmlcov/
+build/
+dist/
+site/
+*.egg-info/
+.eggs/
+pip-wheel-metadata/
+*.swp
+*.swo
 
 # --- Keil / STM32 (Hardware) ---
 # 编译与中间产物
@@ -34,6 +49,10 @@ venv/
 
 # --- Logs / runtime ---
 *.log
+Software_RK3588/logs/
+*.wav
+*.pcm
+*.raw
 
 # --- OS files ---
 .DS_Store
@@ -46,5 +65,17 @@ docs_private/
 external_refs/*
 !external_refs/README.md
 
-# v4.0 local ASR assets
+# local ASR assets
 Software_RK3588/models/asr/
+
+# board-side large model assets (prepare locally, do not commit binaries)
+Software_RK3588/models/retinaface/*.rknn
+Software_RK3588/models/rkllm/*.rkllm
+Software_RK3588/models/tts/piper/*.onnx
+!Software_RK3588/models/tts/piper/*.onnx.json
+
+# vendored runtime assets:
+# keep the minimal espeak-ng runtime under Software_RK3588/vendor/,
+# but ignore package附带的文档/手册/编辑器资源，避免无意义增大提交体积
+Software_RK3588/vendor/espeak-ng/usr/share/
+Software_RK3588/vendor/espeak-ng/usr/bin/speak-ng

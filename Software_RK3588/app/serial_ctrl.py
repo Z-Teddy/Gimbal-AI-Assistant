@@ -12,6 +12,7 @@ import time
 import serial
 
 import config
+from app.axis_compensation import YAxisCompensationConfig, YAxisCompensator
 from app.protocol import GimbalProtocol
 
 class SerialController:
@@ -53,6 +54,15 @@ class SerialController:
             0.05,
             float(protocol_cfg.get("mode_command_interval_sec", 0.5)),
         )
+        self.y_axis_compensation = YAxisCompensator(
+            YAxisCompensationConfig.from_serial_settings(
+                serial_cfg,
+                frame_height=config.CAM_HEIGHT,
+            ),
+            frame_height=config.CAM_HEIGHT,
+        )
+        self._y_compensation_active = False
+        self._motion_suppressed = False
         self.last_send_time = 0
         self.last_heartbeat_time = 0.0
         self.last_no_target_time = 0.0
@@ -63,6 +73,17 @@ class SerialController:
         self.next_reconnect_time = 0.0
 
         self._connect(initial=True)
+        if self.y_axis_compensation.config.enabled:
+            self.logger.info(
+                "Y轴防卡滞补偿已启用: threshold=%.1fpx frames=%s gain=%.2f boost=%.1f~%.1fpx soft_range=%s..%s",
+                self.y_axis_compensation.config.persistent_error_px,
+                self.y_axis_compensation.config.persistent_frames,
+                self.y_axis_compensation.config.gain,
+                self.y_axis_compensation.config.min_boost_px,
+                self.y_axis_compensation.config.max_boost_px,
+                self.y_axis_compensation.config.soft_min_y_px,
+                self.y_axis_compensation.config.soft_max_y_px,
+            )
 
     def _connect(self, initial: bool):
         """尝试建立串口连接"""
@@ -219,7 +240,21 @@ class SerialController:
         self.last_mode_value = mode
         return True
 
-    def send_coordinates(self, x: int, y: int):
+    def set_motion_suppressed(self, suppressed: bool, *, reason: str = "") -> None:
+        suppressed = bool(suppressed)
+        if suppressed == self._motion_suppressed:
+            return
+        self._motion_suppressed = suppressed
+        self.y_axis_compensation.reset()
+        if self._y_compensation_active:
+            self._y_compensation_active = False
+            self.logger.info("Y轴防卡滞补偿释放")
+        if suppressed:
+            self.logger.info("语音期间暂停下发视觉坐标: %s", reason or "voice_busy")
+        else:
+            self.logger.info("恢复下发视觉坐标")
+
+    def send_coordinates(self, x: int, y: int, *, mode: str = "track"):
         """
         发送视觉目标坐标 (带频率控制与坐标映射)
 
@@ -234,6 +269,8 @@ class SerialController:
             x (int): 摄像头原始 X 坐标 (0 ~ CAM_WIDTH)
             y (int): 摄像头原始 Y 坐标 (0 ~ CAM_HEIGHT)
         """
+        if self._motion_suppressed:
+            return
         if self.ser is None or not self.ser.is_open:
             return
 
@@ -244,11 +281,25 @@ class SerialController:
             return
         self.last_send_time = current_time
 
+        compensation = self.y_axis_compensation.apply(x, y, mode=mode)
+        if compensation.applied and not self._y_compensation_active:
+            self.logger.info(
+                "Y轴防卡滞补偿激活: original_y=%s compensated_y=%s boost=%+.1fpx persistent_frames=%s",
+                compensation.original_y,
+                compensation.y,
+                compensation.boost_px,
+                compensation.persistent_frames,
+            )
+            self._y_compensation_active = True
+        elif not compensation.applied and self._y_compensation_active:
+            self.logger.info("Y轴防卡滞补偿释放")
+            self._y_compensation_active = False
+
         # 2. 坐标空间映射 (Coordinate Mapping)
         # RK3588 负责"看"(高分辨率), STM32 负责"算"(低分辨率 PID)
         # 公式: X_send = X_raw * (Target_W / Source_W)
-        map_x = int(x * (config.STM32_WIDTH / config.CAM_WIDTH))
-        map_y = int(y * (config.STM32_HEIGHT / config.CAM_HEIGHT))
+        map_x = int(compensation.x * (config.STM32_WIDTH / config.CAM_WIDTH))
+        map_y = int(compensation.y * (config.STM32_HEIGHT / config.CAM_HEIGHT))
 
         # 3. 边界安全限制 (Safety Clamping)
         map_x = max(0, min(config.STM32_WIDTH, map_x))

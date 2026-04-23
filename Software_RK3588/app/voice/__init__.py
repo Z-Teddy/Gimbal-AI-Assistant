@@ -48,12 +48,24 @@ _LAZY_EXPORTS = {
     "decode_samples",
     "decode_wav",
     "AudioDeviceNotFoundError",
+    "VoiceChatConfig",
     "RuntimeBridgeResult",
+    "VoiceCommandResolution",
     "apply_voice_command_to_runtime",
     "VoiceCommandBridge",
+    "VoiceInteractionResolver",
     "VoiceOverrideController",
     "VoiceOverrideSnapshot",
     "VoiceRecognitionResult",
+    "VoiceCommandResolver",
+    "VoiceSemanticConfig",
+    "VoiceSemanticMode",
+    "VoiceTTSConfig",
+    "VoiceTTSPlayer",
+    "WakeWordConfig",
+    "WakeWordDecision",
+    "WakeWordGate",
+    "WakeWordSessionSnapshot",
     "VoiceRuntimeContext",
     "VoiceRuntimeEvent",
     "VoiceRealtimeListener",
@@ -91,6 +103,54 @@ def __getattr__(name):
         return {
             "VoiceOverrideController": VoiceOverrideController,
             "VoiceOverrideSnapshot": VoiceOverrideSnapshot,
+        }[name]
+
+    if name in {"WakeWordConfig", "WakeWordDecision", "WakeWordGate", "WakeWordSessionSnapshot"}:
+        from app.voice.wake_word import (
+            WakeWordConfig,
+            WakeWordDecision,
+            WakeWordGate,
+            WakeWordSessionSnapshot,
+        )
+
+        return {
+            "WakeWordConfig": WakeWordConfig,
+            "WakeWordDecision": WakeWordDecision,
+            "WakeWordGate": WakeWordGate,
+            "WakeWordSessionSnapshot": WakeWordSessionSnapshot,
+        }[name]
+
+    if name in {"VoiceTTSConfig", "VoiceTTSPlayer"}:
+        from app.voice.tts import VoiceTTSConfig, VoiceTTSPlayer
+
+        return {
+            "VoiceTTSConfig": VoiceTTSConfig,
+            "VoiceTTSPlayer": VoiceTTSPlayer,
+        }[name]
+
+    if name in {
+        "VoiceChatConfig",
+        "VoiceCommandResolution",
+        "VoiceCommandResolver",
+        "VoiceInteractionResolver",
+        "VoiceSemanticConfig",
+        "VoiceSemanticMode",
+    }:
+        from app.voice.interaction_resolver import VoiceChatConfig, VoiceInteractionResolver
+        from app.voice.semantic_resolver import (
+            VoiceCommandResolution,
+            VoiceCommandResolver,
+            VoiceSemanticConfig,
+            VoiceSemanticMode,
+        )
+
+        return {
+            "VoiceChatConfig": VoiceChatConfig,
+            "VoiceCommandResolution": VoiceCommandResolution,
+            "VoiceCommandResolver": VoiceCommandResolver,
+            "VoiceInteractionResolver": VoiceInteractionResolver,
+            "VoiceSemanticConfig": VoiceSemanticConfig,
+            "VoiceSemanticMode": VoiceSemanticMode,
         }[name]
 
     if name in {

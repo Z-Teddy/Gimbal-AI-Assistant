@@ -1,6 +1,17 @@
+"""
+@File    : rknn_retinaface.py
+@Author  : Z-Teddy
+@Brief   : RKNNLite RetinaFace 检测器实现
+@Repo    : https://github.com/Z-Teddy/Gimbal-AI-Assistant
+"""
+
 from __future__ import annotations
 
+import ctypes
 import logging
+import os
+import tempfile
+import time
 from pathlib import Path
 from typing import List, Optional, Sequence, Tuple
 
@@ -16,6 +27,7 @@ from app.detectors.retinaface_postprocess import (
     letterbox_resize,
     postprocess_retinaface,
 )
+from app.npu_scheduler import NPUBusyError, get_npu_scheduler
 
 
 class RetinaFaceRKNNDetector(BaseDetector):
@@ -47,7 +59,11 @@ class RetinaFaceRKNNDetector(BaseDetector):
         self.nms_threshold = float(retinaface_cfg.get("nms_threshold", 0.4))
         self.draw_landmarks = bool(retinaface_cfg.get("draw_landmarks", False))
         self.bg_color = int(retinaface_cfg.get("bg_color", 114))
+        self.rknn_log_level = max(0, int(retinaface_cfg.get("rknn_log_level", 0)))
         self._printed_infer_input = False
+        self._last_npu_busy_log_at = 0.0
+        self._last_infer_error_log_at = 0.0
+        self._scheduler = get_npu_scheduler()
 
         camera_cfg = settings.get("camera", {})
         self.flip = camera_cfg.get("flip", config.CAM_FLIP)
@@ -90,18 +106,65 @@ class RetinaFaceRKNNDetector(BaseDetector):
                 "无法导入 rknnlite.api.RKNNLite，请在 conda gimbal 环境中运行"
             ) from exc
 
+        os.environ["RKNN_LOG_LEVEL"] = str(self.rknn_log_level)
         runtime = RKNNLite()
 
-        ret = runtime.load_rknn(str(model_path))
+        ret = self._run_quiet_rknn_call(
+            "load_rknn",
+            runtime.load_rknn,
+            str(model_path),
+        )
         if ret != 0:
             raise RuntimeError(f"加载 RKNN 模型失败: {model_path} ret={ret}")
 
-        ret = runtime.init_runtime(core_mask=RKNNLite.NPU_CORE_AUTO)
+        ret = self._run_quiet_rknn_call(
+            "init_runtime",
+            runtime.init_runtime,
+            core_mask=RKNNLite.NPU_CORE_AUTO,
+        )
         if ret != 0:
             runtime.release()
             raise RuntimeError(f"初始化 RKNNLite runtime 失败 ret={ret}")
 
         return runtime
+
+    def _run_quiet_rknn_call(self, label: str, fn, *args, **kwargs):
+        saved_stdout = os.dup(1)
+        saved_stderr = os.dup(2)
+        result = None
+        libc = ctypes.CDLL(None)
+
+        with tempfile.TemporaryFile(mode="w+b") as capture_file:
+            try:
+                libc.fflush(None)
+                os.dup2(capture_file.fileno(), 1)
+                os.dup2(capture_file.fileno(), 2)
+                result = fn(*args, **kwargs)
+                libc.fflush(None)
+            finally:
+                os.dup2(saved_stdout, 1)
+                os.dup2(saved_stderr, 2)
+                os.close(saved_stdout)
+                os.close(saved_stderr)
+
+            capture_file.seek(0)
+            raw_text = capture_file.read().decode("utf-8", errors="replace")
+
+        captured_lines = []
+        for line in raw_text.splitlines():
+            normalized = line.strip()
+            if not normalized:
+                continue
+            if "Query dynamic range failed. Ret code: RKNN_ERR_MODEL_INVALID." in normalized:
+                continue
+            if "If it is a static shape RKNN model, please ignore the above warning message." in normalized:
+                continue
+            captured_lines.append(normalized)
+
+        for line in captured_lines:
+            self.logger.debug("RKNN %s extra log: %s", label, line)
+
+        return result
 
     def _prepare_frame(self, frame: np.ndarray) -> Tuple[np.ndarray, np.ndarray, object]:
         display_frame = frame
@@ -120,18 +183,27 @@ class RetinaFaceRKNNDetector(BaseDetector):
 
     def _infer_outputs(self, infer_frame: np.ndarray) -> Sequence[np.ndarray]:
         if not self._printed_infer_input:
-            print(
-                f"[RetinaFace] inference input shape={infer_frame.shape} dtype={infer_frame.dtype}"
+            self.logger.debug(
+                "RetinaFace inference input shape=%s dtype=%s",
+                infer_frame.shape,
+                infer_frame.dtype,
             )
             self._printed_infer_input = True
 
         try:
-            outputs = self.runtime.inference(
-                inputs=[infer_frame],
-                data_format="nhwc",
-            )
+            with self._scheduler.hold_vision(blocking=False):
+                try:
+                    outputs = self.runtime.inference(
+                        inputs=[infer_frame],
+                        data_format="nhwc",
+                    )
+                except TypeError:
+                    outputs = self.runtime.inference(inputs=[infer_frame])
+        except NPUBusyError:
+            raise
         except TypeError:
-            outputs = self.runtime.inference(inputs=[infer_frame])
+            with self._scheduler.hold_vision(blocking=False):
+                outputs = self.runtime.inference(inputs=[infer_frame])
 
         if outputs is None:
             raise RuntimeError("RKNNLite inference 未返回任何输出")
@@ -218,7 +290,20 @@ class RetinaFaceRKNNDetector(BaseDetector):
 
     def detect_with_outputs(self, frame: np.ndarray) -> Tuple[DetectionResult, Sequence[np.ndarray]]:
         display_frame, infer_frame, meta = self._prepare_frame(frame)
-        outputs = self._infer_outputs(infer_frame)
+        try:
+            outputs = self._infer_outputs(infer_frame)
+        except NPUBusyError:
+            now = time.monotonic()
+            if now - self._last_npu_busy_log_at >= 1.0:
+                self._last_npu_busy_log_at = now
+                self.logger.info("RetinaFace 跳过本帧: NPU 当前被语义/对话推理占用")
+            return self._build_result(display_frame, ()), ()
+        except Exception as exc:
+            now = time.monotonic()
+            if now - self._last_infer_error_log_at >= 1.0:
+                self._last_infer_error_log_at = now
+                self.logger.warning("RetinaFace 推理失败，本帧按无目标处理: %s", exc)
+            return self._build_result(display_frame, ()), ()
         detections = postprocess_retinaface(
             outputs,
             meta,

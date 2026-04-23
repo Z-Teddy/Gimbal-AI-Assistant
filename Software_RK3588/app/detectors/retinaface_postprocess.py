@@ -1,3 +1,10 @@
+"""
+@File    : retinaface_postprocess.py
+@Author  : Z-Teddy
+@Brief   : RetinaFace 后处理、先验框与坐标解码
+@Repo    : https://github.com/Z-Teddy/Gimbal-AI-Assistant
+"""
+
 from __future__ import annotations
 
 from dataclasses import dataclass

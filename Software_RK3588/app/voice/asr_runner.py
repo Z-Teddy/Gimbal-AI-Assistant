@@ -8,6 +8,7 @@
 """
 
 from functools import lru_cache
+import logging
 from pathlib import Path
 from typing import Any
 
@@ -91,6 +92,16 @@ def decode_samples(samples, sample_rate: int) -> str:
     stream.accept_waveform(int(sample_rate), waveform.tolist())
     recognizer.decode_stream(stream)
     return stream.result.text.strip()
+
+
+def warmup_recognizer(*, logger: logging.Logger = None) -> None:
+    """预加载 SenseVoice recognizer，减少首条语音的冷启动开销。"""
+    recognizer_logger = logger or logging.getLogger(__name__)
+    try:
+        _get_recognizer()
+        recognizer_logger.info("SenseVoice recognizer 预热完成")
+    except Exception as exc:
+        recognizer_logger.warning("SenseVoice recognizer 预热失败: %s", exc)
 
 
 def decode_wav(wav_path: str) -> str:

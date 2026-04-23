@@ -1,0 +1,90 @@
+extends: "runtime_voice.yaml"
+
+voice:
+  activation:
+    enabled: true
+    keyword: "小派"
+    aliases:
+      - "小白"
+      - "晓派"
+    active_window_sec: 24.0
+    reply_when_woken: true
+    wake_reply_text: "我在，你说。"
+    extend_on_each_accepted_utterance: true
+  tts:
+    enabled: true
+    backend: "piper"
+    executable: ""
+    player_executable: "/usr/bin/aplay"
+    data_path: ""
+    alsa_device: "plughw:CARD=rockchipes8388,DEV=0"
+    piper_model_path: "/home/orangepi/Project/Gimbal-AI-Assistant-private/Software_RK3588/models/tts/piper/zh_CN-huayan-medium.onnx"
+    piper_config_path: ""
+    piper_speaker_id: -1
+    piper_length_scale: 1.08
+    piper_noise_scale: 0.6
+    piper_noise_w_scale: 0.75
+    piper_sentence_silence_sec: 0.12
+    piper_volume: 1.1
+    piper_use_cuda: false
+    language: "zh_CN"
+    rate: 0
+    pitch: 0
+    volume: 0
+    wait_until_done: false
+    timeout_sec: 20.0
+    post_speech_cooldown_sec: 0.8
+    estimated_chars_per_sec: 5.5
+    min_playback_sec: 1.8
+    max_playback_sec: 10.0
+    speak_wake_reply: true
+    speak_dialogue_reply: true
+    speak_status_reply: true
+    speak_rejected_reply: false
+    pause_asr_during_playback: true
+    preferred_sink: "alsa_output.platform-es8388-sound.stereo-fallback"
+    require_preferred_sink: true
+  chat:
+    enabled: true
+    backend: "rkllm"
+    route_unknown_to_chat: true
+    max_history_turns: 2
+    history_ttl_sec: 90.0
+    include_runtime_snapshot: true
+    allow_open_dialogue: true
+    reject_mixed_control_dialogue: true
+    llama_cpp:
+      enabled: false
+      executable: "/home/orangepi/Project/llama.cpp/build/bin/llama-cli"
+      model_path: "/home/orangepi/Project/models/qwen2.5-0.5b-instruct/qwen2.5-0.5b-instruct-q8_0.gguf"
+      max_tokens: 128
+      temperature: 0.7
+      timeout_sec: 30.0
+      prompt_via_stdin: false
+      extra_args:
+        - "-st"
+        - "--no-display-prompt"
+        - "-t"
+        - "4"
+      fallback_to_mock: true
+    rkllm:
+      enabled: true
+      runtime_path: "/usr/lib/librkllmrt.so"
+      model_path: "/home/orangepi/Project/Gimbal-AI-Assistant-private/Software_RK3588/models/rkllm/Qwen1.5-0.5B-w8a8-rk3588.rkllm"
+      max_context_len: 1024
+      max_new_tokens: 48
+      top_k: 1
+      top_p: 0.8
+      temperature: 0.5
+      repeat_penalty: 1.05
+      frequency_penalty: 0.0
+      presence_penalty: 0.0
+      mirostat: 0
+      mirostat_tau: 5.0
+      mirostat_eta: 0.1
+      logprobs: false
+      top_logprobs: 0
+      use_gpu: false
+      num_npu_core: 1
+      timeout_sec: 30.0
+      fallback_to_mock: true

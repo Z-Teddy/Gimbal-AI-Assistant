@@ -1,3 +1,10 @@
+"""
+@File    : __init__.py
+@Author  : Z-Teddy
+@Brief   : detector 工厂与导出入口
+@Repo    : https://github.com/Z-Teddy/Gimbal-AI-Assistant
+"""
+
 from app.detectors.base import BaseDetector, DetectionResult
 from app.detectors.haar_detector import HaarFaceDetector
 

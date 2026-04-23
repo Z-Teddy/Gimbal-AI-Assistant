@@ -33,6 +33,7 @@ ENV/
 *.onnx
 # RK3588 专用 NPU 模型
 *.rknn
+*.rkllm
 # TensorRT / 其他
 *.engine
 *.tflite

@@ -17,7 +17,20 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from app.voice.config import DEFAULT_COOLDOWN_SEC, DEFAULT_RECORD_DEVICE_KEYWORD, VoiceRuntimeConfig
+from app.voice.config import (
+    DEFAULT_AUTO_GAIN_MAX_BOOST,
+    DEFAULT_AUTO_GAIN_MIN_RMS,
+    DEFAULT_AUTO_GAIN_TARGET_RMS,
+    DEFAULT_CHUNK_SIZE,
+    DEFAULT_COOLDOWN_SEC,
+    DEFAULT_INPUT_GAIN,
+    DEFAULT_MAX_SPEECH_SEC,
+    DEFAULT_MIN_SPEECH_SEC,
+    DEFAULT_RECORD_DEVICE_KEYWORD,
+    DEFAULT_SILENCE_SEC,
+    DEFAULT_VAD_THRESHOLD,
+    VoiceRuntimeConfig,
+)
 from app.voice.realtime_listener import VoiceRecognitionResult, VoiceRealtimeListener
 from app.voice.runtime_bridge import VoiceRuntimeBridge
 
@@ -38,32 +51,61 @@ def parse_args():
     parser.add_argument(
         "--gain",
         type=float,
-        default=1.0,
+        default=DEFAULT_INPUT_GAIN,
         help="软件输入增益，默认 1.0",
+    )
+    parser.add_argument(
+        "--chunk-size",
+        type=int,
+        default=DEFAULT_CHUNK_SIZE,
+        help="每次从 arecord 读取的采样点数，默认使用主配置推荐值",
     )
     parser.add_argument(
         "--max-speech-sec",
         type=float,
-        default=8.0,
+        default=DEFAULT_MAX_SPEECH_SEC,
         help="单段语音最长时长，默认 8.0 秒",
     )
     parser.add_argument(
         "--vad-threshold",
         type=float,
-        default=0.35,
+        default=DEFAULT_VAD_THRESHOLD,
         help="Silero VAD 阈值，默认 0.35",
     )
     parser.add_argument(
         "--min-speech-sec",
         type=float,
-        default=0.3,
+        default=DEFAULT_MIN_SPEECH_SEC,
         help="最短语音段时长，默认 0.3 秒",
     )
     parser.add_argument(
         "--silence-sec",
         type=float,
-        default=0.6,
+        default=DEFAULT_SILENCE_SEC,
         help="结束判定静音时长，默认 0.6 秒",
+    )
+    parser.add_argument(
+        "--auto-gain-target-rms",
+        type=float,
+        default=DEFAULT_AUTO_GAIN_TARGET_RMS,
+        help="自动增益目标 RMS，默认使用主配置推荐值",
+    )
+    parser.add_argument(
+        "--auto-gain-max-boost",
+        type=float,
+        default=DEFAULT_AUTO_GAIN_MAX_BOOST,
+        help="自动增益最大附加放大量，默认使用主配置推荐值",
+    )
+    parser.add_argument(
+        "--auto-gain-min-rms",
+        type=float,
+        default=DEFAULT_AUTO_GAIN_MIN_RMS,
+        help="只有超过该 RMS 才会触发自动增益，避免放大纯静音",
+    )
+    parser.add_argument(
+        "--disable-auto-gain",
+        action="store_true",
+        help="关闭自动增益，只保留固定输入增益",
     )
     parser.add_argument(
         "--execute-actions",
@@ -85,10 +127,15 @@ def main() -> int:
         record_device_keyword=args.device_keyword,
         cooldown_sec=args.cooldown,
         max_speech_sec=args.max_speech_sec,
+        chunk_size=args.chunk_size,
         input_gain=args.gain,
         vad_threshold=args.vad_threshold,
         min_speech_sec=args.min_speech_sec,
         silence_sec=args.silence_sec,
+        auto_gain_enabled=not args.disable_auto_gain,
+        auto_gain_target_rms=args.auto_gain_target_rms,
+        auto_gain_max_boost=args.auto_gain_max_boost,
+        auto_gain_min_rms=args.auto_gain_min_rms,
     )
     listener = VoiceRealtimeListener(runtime_config=runtime_config, debug=args.debug)
     runtime_bridge = VoiceRuntimeBridge() if args.execute_actions else None
@@ -98,7 +145,7 @@ def main() -> int:
         flush=True,
     )
     print(
-        f"语音调优: gain={runtime_config.input_gain:.1f}x max_speech={runtime_config.max_speech_sec:.2f}s vad_threshold={runtime_config.vad_threshold:.2f} min_speech={runtime_config.min_speech_sec:.2f}s silence={runtime_config.silence_sec:.2f}s",
+        f"语音调优: chunk={runtime_config.chunk_size} gain={runtime_config.input_gain:.1f}x auto_gain={runtime_config.auto_gain_enabled} target_rms={runtime_config.auto_gain_target_rms:.3f} max_boost={runtime_config.auto_gain_max_boost:.1f}x min_rms={runtime_config.auto_gain_min_rms:.3f} max_speech={runtime_config.max_speech_sec:.2f}s vad_threshold={runtime_config.vad_threshold:.2f} min_speech={runtime_config.min_speech_sec:.2f}s silence={runtime_config.silence_sec:.2f}s",
         flush=True,
     )
     if args.execute_actions:

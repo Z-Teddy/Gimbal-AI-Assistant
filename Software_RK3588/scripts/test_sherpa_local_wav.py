@@ -1,3 +1,10 @@
+"""
+@File    : test_sherpa_local_wav.py
+@Author  : Z-Teddy
+@Brief   : 本地临时 WAV 文件的 SenseVoice 离线识别测试
+@Repo    : https://github.com/Z-Teddy/Gimbal-AI-Assistant
+"""
+
 from pathlib import Path
 import soundfile as sf
 import sherpa_onnx

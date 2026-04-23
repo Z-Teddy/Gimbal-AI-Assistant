@@ -1,0 +1,40 @@
+extends: "runtime_voice.yaml"
+
+voice:
+  debug: true
+  chunk_size: 512
+  vad_threshold: 0.16
+  min_speech_sec: 0.16
+  silence_sec: 0.20
+  auto_gain_enabled: true
+  auto_gain_target_rms: 0.08
+  auto_gain_max_boost: 4.0
+  auto_gain_min_rms: 0.01
+  semantic:
+    enabled: true
+    mode: "semantic_fallback"
+    backend: "rkllm"
+    allow_status_query: true
+    reject_unknown: true
+    log_intents: true
+    rkllm:
+      enabled: true
+      runtime_path: "/usr/lib/librkllmrt.so"
+      model_path: "/home/orangepi/Project/Gimbal-AI-Assistant-private/Software_RK3588/models/rkllm/Qwen1.5-0.5B-w8a8-rk3588.rkllm"
+      max_context_len: 1024
+      max_new_tokens: 96
+      top_k: 1
+      top_p: 0.9
+      temperature: 0.0
+      repeat_penalty: 1.1
+      frequency_penalty: 0.0
+      presence_penalty: 0.0
+      mirostat: 0
+      mirostat_tau: 5.0
+      mirostat_eta: 0.1
+      logprobs: false
+      top_logprobs: 0
+      use_gpu: false
+      num_npu_core: 1
+      timeout_sec: 20.0
+      fallback_to_mock: false

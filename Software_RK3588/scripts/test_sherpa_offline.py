@@ -1,3 +1,10 @@
+"""
+@File    : test_sherpa_offline.py
+@Author  : Z-Teddy
+@Brief   : sherpa-onnx 自带示例音频的离线识别测试
+@Repo    : https://github.com/Z-Teddy/Gimbal-AI-Assistant
+"""
+
 from pathlib import Path
 import numpy as np
 import soundfile as sf

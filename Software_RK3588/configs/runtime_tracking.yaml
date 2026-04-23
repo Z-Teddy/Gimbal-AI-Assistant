@@ -1,5 +1,17 @@
 extends: "default.yaml"
 
+serial:
+  axis_compensation:
+    y_axis:
+      enabled: true
+      persistent_error_px: 16.0
+      persistent_frames: 4
+      min_boost_px: 12.0
+      max_boost_px: 36.0
+      gain: 0.45
+      soft_min_y_px: 40
+      soft_max_y_px: 440
+
 protocol:
   heartbeat_enabled: true
   heartbeat_interval_sec: 1.0

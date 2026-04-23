@@ -1,3 +1,10 @@
+"""
+@File    : haar_detector.py
+@Author  : Z-Teddy
+@Brief   : OpenCV Haar Cascade 人脸检测实现
+@Repo    : https://github.com/Z-Teddy/Gimbal-AI-Assistant
+"""
+
 import cv2
 
 import config

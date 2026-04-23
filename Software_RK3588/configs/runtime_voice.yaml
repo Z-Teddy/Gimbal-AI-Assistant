@@ -1,18 +1,112 @@
 extends: "runtime_tracking.yaml"
 
+npu_scheduler:
+  enabled: true
+  voice_capture_hold_sec: 0.45
+
 voice:
   enabled: true
   device_keyword: "USB PnP Sound Device"
   cooldown_sec: 1.5
-  debug: true
+  debug: false
   max_speech_sec: 4.0
-  vad_threshold: 0.20
-  min_speech_sec: 0.20
-  silence_sec: 0.35
+  chunk_size: 512
+  vad_threshold: 0.16
+  min_speech_sec: 0.16
+  silence_sec: 0.20
   input_gain: 8.0
+  auto_gain_enabled: true
+  auto_gain_target_rms: 0.08
+  auto_gain_max_boost: 4.0
+  auto_gain_min_rms: 0.01
+  activation:
+    enabled: false
+    keyword: "小派"
+    aliases: []
+    active_window_sec: 10.0
+    reply_when_woken: true
+    wake_reply_text: "我在，你说。"
+    extend_on_each_accepted_utterance: true
+  tts:
+    enabled: false
+    backend: "spd_say"
+    executable: ""
+    player_executable: ""
+    data_path: ""
+    alsa_device: ""
+    piper_model_path: ""
+    piper_config_path: ""
+    piper_speaker_id: -1
+    piper_length_scale: 1.0
+    piper_noise_scale: 0.667
+    piper_noise_w_scale: 0.8
+    piper_sentence_silence_sec: 0.0
+    piper_volume: 1.0
+    piper_use_cuda: false
+    language: "zh_CN"
+    rate: 0
+    pitch: 0
+    volume: 0
+    wait_until_done: false
+    timeout_sec: 20.0
+    post_speech_cooldown_sec: 0.6
+    estimated_chars_per_sec: 4.0
+    min_playback_sec: 1.5
+    max_playback_sec: 8.0
+    speak_wake_reply: true
+    speak_dialogue_reply: true
+    speak_status_reply: true
+    speak_rejected_reply: false
+    pause_asr_during_playback: true
+    preferred_sink: ""
+    require_preferred_sink: false
   override:
     track_sec: 2.5
     hold_sec: 10.0
     scan_sec: 5.0
     home_sec: 3.0
     log_blocked_transitions: true
+  semantic:
+    enabled: true
+    mode: "semantic_fallback"
+    backend: "rkllm"
+    allow_status_query: true
+    reject_unknown: true
+    log_intents: true
+    llama_cpp:
+      enabled: false
+      executable: "/home/orangepi/Project/llama.cpp/build/bin/llama-cli"
+      model_path: "/home/orangepi/Project/models/qwen2.5-0.5b-instruct/qwen2.5-0.5b-instruct-q8_0.gguf"
+      max_tokens: 128
+      temperature: 0.0
+      timeout_sec: 120.0
+      prompt_via_stdin: false
+      extra_args:
+        - "-st"
+        - "--no-display-prompt"
+        - "-t"
+        - "4"
+        - "-jf"
+        - "Software_RK3588/app/llm/semantic_intent.schema.json"
+      fallback_to_mock: true
+    rkllm:
+      enabled: true
+      runtime_path: "/usr/lib/librkllmrt.so"
+      model_path: "/home/orangepi/Project/Gimbal-AI-Assistant-private/Software_RK3588/models/rkllm/Qwen1.5-0.5B-w8a8-rk3588.rkllm"
+      max_context_len: 1024
+      max_new_tokens: 96
+      top_k: 1
+      top_p: 0.9
+      temperature: 0.0
+      repeat_penalty: 1.1
+      frequency_penalty: 0.0
+      presence_penalty: 0.0
+      mirostat: 0
+      mirostat_tau: 5.0
+      mirostat_eta: 0.1
+      logprobs: false
+      top_logprobs: 0
+      use_gpu: false
+      num_npu_core: 1
+      timeout_sec: 20.0
+      fallback_to_mock: false
