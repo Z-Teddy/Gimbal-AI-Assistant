@@ -17,7 +17,11 @@ from pathlib import Path
 from typing import Any, Dict, Iterable, Optional
 
 from app.dialog.profile import build_capability_reply, build_identity_reply
-from app.llm.chat_prompts import CHAT_PROMPT_VERSION, build_dialogue_prompt
+from app.llm.chat_prompts import (
+    CHAT_PROMPT_VERSION,
+    build_dialogue_prompt,
+    get_dialogue_prompt_version,
+)
 from app.llm.llama_cpp_backend import LlamaCppBackendConfig
 from app.llm.parser import normalize_text
 from app.llm.rkllm_backend import RKLLMBackendConfig, RKLLMRuntimeSession
@@ -67,13 +71,26 @@ def sanitize_dialogue_output(text: str) -> str:
     if not candidate:
         return ""
 
-    for marker in ("助手回复:", "ASSISTANT_REPLY:", "助手:", "Assistant:", "assistant:"):
+    turn_marker_pattern = re.compile(
+        r"(?:^|[\r\n\t ]+)(?:用户|USER|User|输入|SOURCE_TEXT)\s*[:：]"
+    )
+    first_turn_marker = turn_marker_pattern.search(candidate)
+    if first_turn_marker is not None and first_turn_marker.start() > 0:
+        candidate = candidate[: first_turn_marker.start()]
+
+    for marker in (
+        "助手回复:",
+        "助手回复：",
+        "ASSISTANT_REPLY:",
+        "助手:",
+        "助手：",
+        "Assistant:",
+        "assistant:",
+    ):
         if marker in candidate:
             candidate = candidate.rsplit(marker, 1)[-1]
 
-    for stop_marker in ("\n用户:", "\nUSER:", "\n输入:", "\nSOURCE_TEXT:"):
-        if stop_marker in candidate:
-            candidate = candidate.split(stop_marker, 1)[0]
+    candidate = turn_marker_pattern.split(candidate, maxsplit=1)[0]
 
     candidate = (
         candidate.replace("\ufeff", "")
@@ -323,6 +340,8 @@ class RKLLMDialogueBackend(DialogueBackend):
         super().__init__(backend_name="rkllm")
         self.config = config
         self.logger = logger or logging.getLogger(__name__)
+        self.prompt_profile = config.resolved_prompt_profile
+        self.prompt_version = get_dialogue_prompt_version(self.prompt_profile)
         self.mock_fallback = MockDialogueBackend()
         self.runtime = RKLLMRuntimeSession(config=config, logger=self.logger)
 
@@ -337,10 +356,11 @@ class RKLLMDialogueBackend(DialogueBackend):
             text,
             history_turns=history_turns,
             runtime_snapshot=runtime_snapshot,
+            prompt_profile=self.prompt_profile,
         )
         output_text, error_reason = self.runtime.generate(
             prompt,
-            prompt_version=CHAT_PROMPT_VERSION,
+            prompt_version=self.prompt_version,
         )
         if error_reason:
             return self._handle_backend_failure(
@@ -364,7 +384,11 @@ class RKLLMDialogueBackend(DialogueBackend):
         return DialogueBackendResult(
             text=reply_text,
             source="dialogue:rkllm",
-            metadata={"backend": "rkllm", "prompt_version": CHAT_PROMPT_VERSION},
+            metadata={
+                "backend": "rkllm",
+                "prompt_profile": self.prompt_profile,
+                "prompt_version": self.prompt_version,
+            },
         )
 
     def prewarm(self) -> None:
@@ -404,7 +428,8 @@ class RKLLMDialogueBackend(DialogueBackend):
             )
             metadata = dict(fallback_result.metadata or {})
             metadata["backend_error_reason"] = reason
-            metadata["prompt_version"] = CHAT_PROMPT_VERSION
+            metadata["prompt_profile"] = self.prompt_profile
+            metadata["prompt_version"] = self.prompt_version
             if self.runtime.runtime_source:
                 metadata["rkllm_runtime"] = self.runtime.runtime_source
             if raw_output:
@@ -418,7 +443,8 @@ class RKLLMDialogueBackend(DialogueBackend):
         metadata = {
             "backend": "rkllm",
             "backend_error_reason": reason,
-            "prompt_version": CHAT_PROMPT_VERSION,
+            "prompt_profile": self.prompt_profile,
+            "prompt_version": self.prompt_version,
         }
         if self.runtime.runtime_source:
             metadata["rkllm_runtime"] = self.runtime.runtime_source

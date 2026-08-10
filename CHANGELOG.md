@@ -1,5 +1,50 @@
 # 更新日志
 
+## v5.1 —— Qwen2 板端部署与双模型兼容版
+
+### 新增功能
+
+- 新增 `qwen2_chatml` 与 `qwen15_plain` 两套 RKLLM Prompt profile
+- 新增模型文件名自动识别、显式 profile 校验及模型/profile 错配拒绝
+- 新增 Qwen1.5 语音与对话回滚配置
+- 新增 Qwen2 固定版本转换工具和 RKLLM Runtime 探测参数
+- 新增 Conda 环境下优先使用系统 `libstdc++`/`libgcc` 的 RKLLM 兼容入口
+
+### 改进优化
+
+- 默认 RKLLM 验证与对话模型切换为 Qwen2-0.5B-Instruct W8A8
+- RKLLM 语义和对话结果增加 `prompt_profile`、`prompt_version` 与 Runtime 元数据
+- 对话输出清理支持中文全角角色标记和模型续写用户轮次截断
+- 对话模块改为按需导入，避免基础状态类型触发完整 LLM 导入链
+- 项目自带模型和 TTS 路径改为相对 `Software_RK3588/` 的可移植路径
+- systemd/headless 启动支持通过 `RUN_CONFIG` 或 `--config` 选择配置
+- README 精简为快速入口，硬件、性能、测试和排障内容拆分为模块化文档
+- eSpeak NG 后端改用系统软件包，不再随仓库分发第三方运行时二进制
+
+### 兼容性与边界
+
+- 日常语音控制继续使用离线 ASR + 本地受控规则，不依赖 LLM 推理延迟
+- Qwen2 主要用于自由对话和独立语义验证；`semantic_only` 仍不是正式稳定路径
+- Qwen1.5 保留为回滚验证路径，不改变 v5.0 的硬件控制协议
+- `.rkllm` 模型不随 Git 仓库分发，来源、转换和校验方式见 `docs/model_assets.md`
+
+---
+
+## v5.0 —— 本地受控语义与状态问答稳定版
+
+### 新增功能
+
+- 引入 `SemanticIntent -> SkillRouter -> VoiceCommand` 受控语义链
+- 增加 RKLLM、llama.cpp 与 mock 三类语义后端
+- 增加本地运行时状态问答、自由对话实验链和会话记忆
+- 增加 Piper 中文 TTS、唤醒词、NPU 调度及语音播报隔离
+
+### 版本定位
+
+v5.0 将默认发布路径固定为 `RKLLM + semantic_fallback`，同时保留本地命令词安全回退；详细说明见 `docs/RELEASE_V5.md`。
+
+---
+
 ## v4.0 —— 实时语音命令主程序集成版
 
 ### 新增功能
@@ -74,12 +119,6 @@ v3.0 在现有 `haar_face`/`retinaface`/`RKNNLite`/NPU 感知基础上，将系�
 - 感知层从单一 Haar 检测器扩展为双检测器配置
 - 保持现有 GUI/headless 主程序入口兼容
 - 保持状态机与串口主链路兼容
-
-### 验证结果
-
-- 单图 smoke test 通过
-- 主程序 GUI/headless 联调通过
-- `track`/`hold` 基本状态切换正常
 
 ---
 

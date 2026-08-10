@@ -338,13 +338,10 @@ class VoiceTTSPlayer:
                 return sys.executable
             return None
         if self.config.backend == "espeak_ng":
-            vendored = self._resolve_vendored_espeak_executable()
             if self.config.executable:
                 candidate = Path(self.config.executable)
                 if candidate.is_file():
                     return str(candidate)
-            if vendored is not None:
-                return vendored
             return shutil.which("espeak-ng")
         if self.config.executable:
             candidate = Path(self.config.executable)
@@ -583,28 +580,10 @@ class VoiceTTSPlayer:
             candidate = Path(self.config.data_path)
             if candidate.exists():
                 return str(candidate)
-        vendored = Path(self._resolve_vendored_root()) / "usr" / "lib" / "aarch64-linux-gnu" / "espeak-ng-data"
-        if vendored.exists():
-            return str(vendored)
         return None
-
-    def _resolve_vendored_espeak_executable(self) -> Optional[str]:
-        candidate = Path(self._resolve_vendored_root()) / "usr" / "bin" / "espeak-ng"
-        if candidate.is_file():
-            return str(candidate)
-        return None
-
-    def _resolve_vendored_root(self) -> Path:
-        return Path(__file__).resolve().parents[2] / "vendor" / "espeak-ng"
 
     def _build_espeak_env(self) -> dict:
         env = os.environ.copy()
-        vendored_lib = Path(self._resolve_vendored_root()) / "usr" / "lib" / "aarch64-linux-gnu"
-        if vendored_lib.exists():
-            env["LD_LIBRARY_PATH"] = (
-                str(vendored_lib)
-                + (":" + env["LD_LIBRARY_PATH"] if env.get("LD_LIBRARY_PATH") else "")
-            )
         data_path = self._resolve_espeak_data_path()
         if data_path:
             env["ESPEAK_DATA_PATH"] = data_path

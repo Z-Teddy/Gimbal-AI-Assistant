@@ -22,6 +22,10 @@ else
   exit 1
 fi
 
+# shellcheck source=./rkllm_runtime_env.sh
+source "${SCRIPT_DIR}/rkllm_runtime_env.sh"
+gimbal_prepare_rkllm_env "${PYTHON_BIN}"
+
 has_arg() {
   local expected="$1"
   shift

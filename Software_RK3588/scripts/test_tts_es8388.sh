@@ -4,13 +4,27 @@ set -euo pipefail
 SINK_NAME="${1:-alsa_output.platform-es8388-sound.stereo-fallback}"
 TEXT="${2:-这是 ES8388 语音输出测试。}"
 ALSA_DEVICE="${3:-plughw:CARD=rockchipes8388,DEV=0}"
-ROOT_DIR="/home/orangepi/Project/Gimbal-AI-Assistant-private/Software_RK3588"
-GIMBAL_PYTHON="/home/orangepi/miniconda3/envs/gimbal/bin/python"
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+ROOT_DIR="$(cd -- "${SCRIPT_DIR}/.." && pwd)"
+
+if [[ -n "${PYTHON_BIN:-}" && -x "${PYTHON_BIN}" ]]; then
+  GIMBAL_PYTHON="${PYTHON_BIN}"
+elif [[ -x "${ROOT_DIR}/.venv/bin/python" ]]; then
+  GIMBAL_PYTHON="${ROOT_DIR}/.venv/bin/python"
+elif [[ -x "${ROOT_DIR}/venv/bin/python" ]]; then
+  GIMBAL_PYTHON="${ROOT_DIR}/venv/bin/python"
+elif [[ -n "${CONDA_PREFIX:-}" && -x "${CONDA_PREFIX}/bin/python" ]]; then
+  GIMBAL_PYTHON="${CONDA_PREFIX}/bin/python"
+elif command -v python3 >/dev/null 2>&1; then
+  GIMBAL_PYTHON="$(command -v python3)"
+else
+  echo "未找到可用 Python；可通过 PYTHON_BIN=/path/to/python 指定。" >&2
+  exit 1
+fi
+
 PIPER_MODEL="$ROOT_DIR/models/tts/piper/zh_CN-huayan-medium.onnx"
 PIPER_CONFIG="${PIPER_MODEL}.json"
-VENDORED_ESPEAK="$ROOT_DIR/vendor/espeak-ng/usr/bin/espeak-ng"
-VENDORED_LIBDIR="$ROOT_DIR/vendor/espeak-ng/usr/lib/aarch64-linux-gnu"
-VENDORED_DATADIR="$VENDORED_LIBDIR/espeak-ng-data"
+ESPEAK_BIN="${ESPEAK_BIN:-$(command -v espeak-ng || true)}"
 
 if ! command -v pactl >/dev/null 2>&1; then
   echo "未找到 pactl，无法检查 Pulse sink。"
@@ -103,12 +117,10 @@ with wave.open(wav_path, "wb") as writer:
             writer.writeframes(bytes(int(chunk.sample_rate * 0.12 * chunk.sample_width * chunk.sample_channels)))
         writer.writeframes(chunk.audio_int16_bytes)
 PY
-elif [[ -x "$VENDORED_ESPEAK" ]]; then
-  echo "Using vendored espeak-ng: $VENDORED_ESPEAK"
-  LD_LIBRARY_PATH="$VENDORED_LIBDIR${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
-  ESPEAK_DATA_PATH="$VENDORED_DATADIR" \
-  "$VENDORED_ESPEAK" -w "$TMP_WAV" -v zh -a 180 "$TEXT"
-  python - "$TMP_WAV" "$TMP_ALSA_WAV" <<'PY'
+elif [[ -n "$ESPEAK_BIN" && -x "$ESPEAK_BIN" ]]; then
+  echo "Using system espeak-ng: $ESPEAK_BIN"
+  "$ESPEAK_BIN" -w "$TMP_WAV" -v zh -a 180 "$TEXT"
+  "$GIMBAL_PYTHON" - "$TMP_WAV" "$TMP_ALSA_WAV" <<'PY'
 import array
 import sys
 import wave
@@ -162,10 +174,10 @@ PY
   fi
 else
   if ! command -v spd-say >/dev/null 2>&1; then
-    echo "未找到 vendored espeak-ng，也未找到 spd-say。"
+    echo "未找到系统 espeak-ng，也未找到 spd-say。"
     exit 1
   fi
-  echo "Vendored espeak-ng 不存在，回退到 spd-say"
+  echo "系统 espeak-ng 不存在，回退到 spd-say"
   PULSE_SINK="$SINK_NAME" spd-say -N rk3588-es8388-test -l zh_CN -i 100 "$TEXT"
 fi
 
@@ -173,7 +185,7 @@ if [[ "$MONITOR_CAPTURED" == "1" ]]; then
   wait "$MONITOR_PID" 2>/dev/null || true
   echo
   echo "== Sink monitor level =="
-  python - "$TMP_RAW" <<'PY'
+  "$GIMBAL_PYTHON" - "$TMP_RAW" <<'PY'
 import array
 import math
 import os

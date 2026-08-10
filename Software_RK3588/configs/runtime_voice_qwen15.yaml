@@ -1,0 +1,8 @@
+extends: "runtime_voice.yaml"
+
+# Qwen1.5 兼容路径：模型文件与纯文本 Prompt profile 必须成套切换。
+voice:
+  semantic:
+    rkllm:
+      model_path: "models/rkllm/Qwen1.5-0.5B-w8a8-rk3588.rkllm"
+      prompt_profile: "qwen15_plain"

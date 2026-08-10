@@ -4,11 +4,13 @@
 
 本文档仅描述 `Software_RK3588/` 目录的部署、配置、启动和板端联调方法，不涉及 STM32 烧录流程。
 
-文档对应 v5.0 的三个运行入口：
+文档对应 v5.1 的五个主要运行入口：
 
 - `configs/runtime_tracking.yaml` —— 纯视觉闭环
-- `configs/runtime_voice.yaml` —— 稳定语音控制
-- `configs/runtime_voice_dialog.yaml` —— 对话实验路径
+- `configs/runtime_voice.yaml` —— 本地规则稳定语音控制 + Qwen2 语义验证配置
+- `configs/runtime_voice_qwen15.yaml` —— 同一稳定控制链 + Qwen1.5 回滚验证配置
+- `configs/runtime_voice_dialog.yaml` —— Qwen2 对话实验路径
+- `configs/runtime_voice_dialog_qwen15.yaml` —— Qwen1.5 对话实验路径
 
 ---
 
@@ -20,8 +22,10 @@
 |-----|------|
 | `main.py` | RK3588 主程序入口 |
 | `configs/runtime_tracking.yaml` | 纯视觉闭环配置 |
-| `configs/runtime_voice.yaml` | 稳定语音控制配置 |
-| `configs/runtime_voice_dialog.yaml` | 对话实验配置 |
+| `configs/runtime_voice.yaml` | 本地规则稳定语音控制 + Qwen2 语义验证配置 |
+| `configs/runtime_voice_qwen15.yaml` | 同一稳定控制链 + Qwen1.5 回滚验证配置 |
+| `configs/runtime_voice_dialog.yaml` | Qwen2 对话实验配置 |
+| `configs/runtime_voice_dialog_qwen15.yaml` | Qwen1.5 对话实验配置 |
 | `scripts/run_headless.sh` | 无界面模式启动脚本 |
 | `scripts/run_voice.sh` | 语音/对话模式启动脚本 |
 | `scripts/find_devices.sh` | 摄像头、串口、音频设备自动发现 |
@@ -41,19 +45,21 @@
 - 创建 conda 环境（如名为 `gimbal`）
 - 使用项目本地 `.venv` 虚拟环境
 
+如果使用 `gimbal` Conda 环境，请通过 `scripts/run_voice.sh`、`scripts/run_headless.sh` 或 `scripts/run_and_profile.sh` 启动。这些入口会自动处理 RKLLM Runtime 1.0.1 与 Conda C++ 运行库的兼容问题；不建议直接执行 `python main.py`。
+
 ### 3.2 系统依赖
 
 首先安装必要的系统软件包：
 
 ```bash
 sudo apt-get update
-sudo apt-get install -y alsa-utils libsndfile1 pulseaudio-utils
+sudo apt-get install -y alsa-utils espeak-ng libsndfile1 pulseaudio-utils
 ```
 
 然后安装 Python 依赖：
 
 ```bash
-cd /home/orangepi/Project/Gimbal-AI-Assistant-private/Software_RK3588
+cd /path/to/Gimbal-AI-Assistant/Software_RK3588
 python3 -m pip install -r requirements.txt
 ```
 
@@ -100,6 +106,7 @@ Software_RK3588/models/asr/sherpa/silero_vad.onnx
 
 ```
 Software_RK3588/models/rkllm/Qwen1.5-0.5B-w8a8-rk3588.rkllm
+Software_RK3588/models/rkllm/Qwen2-0.5B-Instruct-w8a8-rk3588-v1.0.1.rkllm
 ```
 
 **运行时库**：
@@ -107,6 +114,17 @@ Software_RK3588/models/rkllm/Qwen1.5-0.5B-w8a8-rk3588.rkllm
 ```
 /usr/lib/librkllmrt.so
 ```
+
+Qwen1.5 保留为稳定兼容/回滚模型，当前默认配置使用 Qwen2。两者必须使用匹配的 Prompt profile，不能只替换 `model_path`：
+
+| 模型 | `prompt_profile` | 语音配置 | 对话配置 |
+|---|---|---|---|
+| Qwen1.5-0.5B | `qwen15_plain` | `runtime_voice_qwen15.yaml` | `runtime_voice_dialog_qwen15.yaml` |
+| Qwen2-0.5B-Instruct | `qwen2_chatml` | `runtime_voice.yaml` | `runtime_voice_dialog.yaml` |
+
+`prompt_profile: auto` 可根据标准模型文件名自动识别；正式部署仍建议显式配置。检测到文件名和显式 profile 明显不匹配时，程序会拒绝初始化，避免把错误 Prompt 静默送入模型。Qwen2 当前使用 RKLLM Runtime 1.0.1，并已在 RKNPU 驱动 0.9.6 上完成兼容验证；自行转换时应使用与板端 Runtime 对应的 RKLLM Toolkit 版本。
+
+模型上游来源、固定 revision、转换命令和已验证产物 SHA-256 见 [`model_assets.md`](model_assets.md)。模型文件不随 Git 仓库分发，部署前必须自行准备并完成摘要校验。
 
 ### 4.4 中文语音合成（TTS）
 
@@ -118,6 +136,8 @@ Software_RK3588/models/tts/piper/zh_CN-huayan-medium.onnx
 
 如仅使用 `runtime_voice.yaml`，TTS 默认关闭，无需准备此模型。
 
+`espeak_ng` 后端作为轻量备选方案，直接使用系统安装的 `espeak-ng`，仓库不分发其二进制或语音数据。
+
 ---
 
 ## 5. 设备发现与配置
@@ -127,7 +147,8 @@ Software_RK3588/models/tts/piper/zh_CN-huayan-medium.onnx
 建议首先执行设备发现脚本：
 
 ```bash
-bash /home/orangepi/Project/Gimbal-AI-Assistant-private/Software_RK3588/scripts/find_devices.sh
+cd /path/to/Gimbal-AI-Assistant/Software_RK3588
+bash scripts/find_devices.sh
 ```
 
 ### 5.2 检查语音设备
@@ -165,9 +186,9 @@ arecord -l
 **包含功能**：
 
 - 视觉闭环全部功能
-- 语义理解与回退（`semantic_fallback`）
-- RKLLM 语义解析
-- 受控状态问答
+- 离线 ASR + 本地受控规则的低延迟控制
+- 基于本地运行时快照的状态问答
+- Qwen2 RKLLM 独立语义验证配置（不位于实时控制快路径）
 
 **关键参数**：
 
@@ -199,6 +220,10 @@ arecord -l
 | `voice.chat.max_history_turns` | `2` | 最大历史对话轮数 |
 | `voice.chat.include_runtime_snapshot` | `true` | 包含运行时状态快照 |
 
+### 6.4 Qwen1.5 兼容配置
+
+`runtime_voice_qwen15.yaml` 与 `runtime_voice_dialog_qwen15.yaml` 分别继承对应的 Qwen2 主配置，只覆盖语义/对话 RKLLM 的模型路径和 Prompt profile。公共控制链、严格解析、安全路由和外设配置保持一致，因此切换模型不需要修改 Python 代码。
+
 ---
 
 ## 7. 启动方式
@@ -206,37 +231,52 @@ arecord -l
 ### 7.1 纯视觉闭环
 
 ```bash
-cd /home/orangepi/Project/Gimbal-AI-Assistant-private/Software_RK3588
+cd /path/to/Gimbal-AI-Assistant/Software_RK3588
 python main.py --gui --config configs/runtime_tracking.yaml
 ```
 
 ### 7.2 稳定语音路径（推荐）
 
 ```bash
-cd /home/orangepi/Project/Gimbal-AI-Assistant-private/Software_RK3588
-python main.py --gui --config configs/runtime_voice.yaml
+cd /path/to/Gimbal-AI-Assistant/Software_RK3588
+bash scripts/run_voice.sh
 ```
 
 ### 7.3 对话实验路径
 
 ```bash
-cd /home/orangepi/Project/Gimbal-AI-Assistant-private/Software_RK3588
+cd /path/to/Gimbal-AI-Assistant/Software_RK3588
 RUN_CONFIG=configs/runtime_voice_dialog.yaml bash scripts/run_voice.sh
 ```
 
-### 7.4 无界面模式
+### 7.4 切换到 Qwen1.5
+
+```bash
+cd /path/to/Gimbal-AI-Assistant/Software_RK3588
+
+# 稳定语音控制
+RUN_CONFIG=configs/runtime_voice_qwen15.yaml bash scripts/run_voice.sh
+
+# 对话兼容路径
+RUN_CONFIG=configs/runtime_voice_dialog_qwen15.yaml bash scripts/run_voice.sh
+```
+
+### 7.5 无界面模式
 
 **方式一**：使用 headless 脚本
 
 ```bash
-cd /home/orangepi/Project/Gimbal-AI-Assistant-private/Software_RK3588
+cd /path/to/Gimbal-AI-Assistant/Software_RK3588
 bash scripts/run_headless.sh
+
+# 指定无界面运行配置
+RUN_CONFIG=configs/runtime_voice.yaml bash scripts/run_headless.sh
 ```
 
 **方式二**：语音模式 + 无界面
 
 ```bash
-cd /home/orangepi/Project/Gimbal-AI-Assistant-private/Software_RK3588
+cd /path/to/Gimbal-AI-Assistant/Software_RK3588
 bash scripts/run_voice.sh --headless
 ```
 
@@ -247,35 +287,46 @@ bash scripts/run_voice.sh --headless
 ### 8.1 RetinaFace 视觉检测
 
 ```bash
-cd /home/orangepi/Project/Gimbal-AI-Assistant-private/Software_RK3588
+cd /path/to/Gimbal-AI-Assistant/Software_RK3588
 python scripts/test_retinaface_rknn.py
 ```
 
 ### 8.2 语音识别（ASR / VAD）
 
 ```bash
-cd /home/orangepi/Project/Gimbal-AI-Assistant-private/Software_RK3588
+cd /path/to/Gimbal-AI-Assistant/Software_RK3588
 python tools/voice_realtime_test.py --debug
 ```
 
 ### 8.3 语义控制
 
 ```bash
-cd /home/orangepi/Project/Gimbal-AI-Assistant-private/Software_RK3588
+cd /path/to/Gimbal-AI-Assistant/Software_RK3588
 python tools/semantic_command_test.py
 ```
 
 ### 8.4 RKLLM 运行时
 
 ```bash
-cd /home/orangepi/Project/Gimbal-AI-Assistant-private/Software_RK3588
-python tools/rkllm_runtime_probe.py
+cd /path/to/Gimbal-AI-Assistant/Software_RK3588
+conda activate gimbal
+RKLLM_PYTHON="$CONDA_PREFIX/bin/python"
+source scripts/rkllm_runtime_env.sh
+gimbal_prepare_rkllm_env "$RKLLM_PYTHON"
+"$RKLLM_PYTHON" tools/rkllm_runtime_probe.py \
+  --runtime-path /usr/lib/librkllmrt.so \
+  --model-path models/rkllm/Qwen2-0.5B-Instruct-w8a8-rk3588-v1.0.1.rkllm \
+  --prompt-profile qwen2_chatml \
+  --max-context-len 1024 --max-new-tokens 48 --num-npu-core 1 \
+  --allow-status-query "跟着我"
 ```
+
+Qwen1.5 复测时，将模型路径换为 `models/rkllm/Qwen1.5-0.5B-w8a8-rk3588.rkllm`，并同时指定 `--prompt-profile qwen15_plain`。
 
 ### 8.5 ES8388 扬声器
 
 ```bash
-cd /home/orangepi/Project/Gimbal-AI-Assistant-private
+cd /path/to/Gimbal-AI-Assistant
 bash Software_RK3588/scripts/test_tts_es8388.sh
 ```
 
@@ -294,7 +345,7 @@ Software_RK3588/logs/rk3588_tracker.log
 ### 9.2 实时查看日志
 
 ```bash
-cd /home/orangepi/Project/Gimbal-AI-Assistant-private/Software_RK3588
+cd /path/to/Gimbal-AI-Assistant/Software_RK3588
 tail -f logs/rk3588_tracker.log
 ```
 
@@ -322,13 +373,27 @@ Software_RK3588/services/gimbal-ai.service
 
 **注意事项**：
 
-- 模板默认 `ExecStart` 指向 `configs/default.yaml`
-- 如需开机自动运行 v5.0 稳定路径或对话路径，请修改服务文件中的配置路径
-- 修改后需重新加载 systemd 配置：
+- 模板通过 `scripts/run_headless.sh` 启动，`RUN_CONFIG` 默认是 `configs/default.yaml`
+- 服务通过 `scripts/run_headless.sh` 启动，并继承安装时选定的 Python，因此同样应用 RKLLM/Conda 兼容设置
+- `run_headless.sh` 支持 `RUN_CONFIG` 和显式 `--config`；显式命令行参数优先
+- 如需开机自动运行稳定语音路径，可使用 systemd drop-in 覆盖 `RUN_CONFIG`：
+
+```bash
+sudo systemctl edit gimbal-ai.service
+```
+
+在编辑器中写入：
+
+```ini
+[Service]
+Environment=RUN_CONFIG=configs/runtime_voice.yaml
+```
+
+保存后重新加载并重启：
 
 ```bash
 sudo systemctl daemon-reload
-sudo systemctl enable gimbal-ai.service
+sudo systemctl restart gimbal-ai.service
 ```
 
 ---
@@ -349,5 +414,9 @@ sudo systemctl enable gimbal-ai.service
 
 ## 参考文档
 
+- 硬件清单与接线：[hardware_setup.md](hardware_setup.md)
 - 系统整体架构：[system_architecture.md](system_architecture.md)
 - 串口通信协议：[communication_protocol.md](communication_protocol.md)
+- 模型资源与校验：[model_assets.md](model_assets.md)
+- 测试与诊断：[testing.md](testing.md)
+- 常见问题：[troubleshooting.md](troubleshooting.md)

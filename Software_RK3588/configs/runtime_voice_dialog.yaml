@@ -18,7 +18,7 @@ voice:
     player_executable: "/usr/bin/aplay"
     data_path: ""
     alsa_device: "plughw:CARD=rockchipes8388,DEV=0"
-    piper_model_path: "/home/orangepi/Project/Gimbal-AI-Assistant-private/Software_RK3588/models/tts/piper/zh_CN-huayan-medium.onnx"
+    piper_model_path: "models/tts/piper/zh_CN-huayan-medium.onnx"
     piper_config_path: ""
     piper_speaker_id: -1
     piper_length_scale: 1.08
@@ -55,8 +55,8 @@ voice:
     reject_mixed_control_dialogue: true
     llama_cpp:
       enabled: false
-      executable: "/home/orangepi/Project/llama.cpp/build/bin/llama-cli"
-      model_path: "/home/orangepi/Project/models/qwen2.5-0.5b-instruct/qwen2.5-0.5b-instruct-q8_0.gguf"
+      executable: ""
+      model_path: ""
       max_tokens: 128
       temperature: 0.7
       timeout_sec: 30.0
@@ -70,7 +70,8 @@ voice:
     rkllm:
       enabled: true
       runtime_path: "/usr/lib/librkllmrt.so"
-      model_path: "/home/orangepi/Project/Gimbal-AI-Assistant-private/Software_RK3588/models/rkllm/Qwen1.5-0.5B-w8a8-rk3588.rkllm"
+      model_path: "models/rkllm/Qwen2-0.5B-Instruct-w8a8-rk3588-v1.0.1.rkllm"
+      prompt_profile: "qwen2_chatml"
       max_context_len: 1024
       max_new_tokens: 48
       top_k: 1

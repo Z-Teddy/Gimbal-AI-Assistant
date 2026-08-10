@@ -22,5 +22,34 @@ else
   exit 1
 fi
 
+# shellcheck source=./rkllm_runtime_env.sh
+source "${SCRIPT_DIR}/rkllm_runtime_env.sh"
+gimbal_prepare_rkllm_env "${PYTHON_BIN}"
+
+has_arg() {
+  local expected="$1"
+  shift
+  local arg
+  for arg in "$@"; do
+    if [[ "${arg}" == "${expected}" || "${arg}" == "${expected}="* ]]; then
+      return 0
+    fi
+  done
+  return 1
+}
+
+CONFIG_PATH="${RUN_CONFIG:-configs/default.yaml}"
+CMD=(main.py)
+
+if ! has_arg "--gui" "$@" && ! has_arg "--headless" "$@"; then
+  CMD+=("--headless")
+fi
+
+if ! has_arg "--config" "$@"; then
+  CMD+=("--config" "${CONFIG_PATH}")
+fi
+
+CMD+=("$@")
+
 cd "${PROJECT_DIR}"
-exec "${PYTHON_BIN}" main.py --headless --config configs/default.yaml
+exec "${PYTHON_BIN}" "${CMD[@]}"

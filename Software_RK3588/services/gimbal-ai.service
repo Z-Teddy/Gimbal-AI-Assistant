@@ -8,7 +8,9 @@ Type=simple
 User={{RUN_USER}}
 WorkingDirectory={{SOFTWARE_DIR}}
 Environment=GIMBAL_AI_PROJECT_ROOT={{PROJECT_ROOT}}
-ExecStart={{PYTHON_BIN}} {{SOFTWARE_DIR}}/main.py --headless --config {{SOFTWARE_DIR}}/configs/default.yaml
+Environment=PYTHON_BIN={{PYTHON_BIN}}
+Environment=RUN_CONFIG=configs/default.yaml
+ExecStart=/usr/bin/bash {{SOFTWARE_DIR}}/scripts/run_headless.sh
 Restart=always
 RestartSec=3
 Environment=PYTHONUNBUFFERED=1

@@ -13,6 +13,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import patch
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -181,6 +182,15 @@ class VoiceTTSPlayerTest(unittest.TestCase):
         self.assertIn("zh", command)
         self.assertIn("/tmp/test.wav", command)
         self.assertIn("测试", command)
+
+    @patch("app.voice.tts.shutil.which", return_value="/usr/bin/espeak-ng")
+    def test_espeak_backend_uses_system_executable(self, mocked_which):
+        player = VoiceTTSPlayer(
+            VoiceTTSConfig(enabled=True, backend="espeak_ng")
+        )
+
+        self.assertEqual(player._resolve_executable(), "/usr/bin/espeak-ng")
+        mocked_which.assert_called_once_with("espeak-ng")
 
     def test_build_paplay_command_can_target_specific_sink(self):
         player = VoiceTTSPlayer(VoiceTTSConfig(enabled=True, backend="espeak_ng"))

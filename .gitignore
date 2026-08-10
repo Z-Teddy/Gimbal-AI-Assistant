@@ -61,9 +61,8 @@ Thumbs.db
 # --- Private docs ---
 docs_private/
 
-# external reference code (read-only, not part of main project)
-external_refs/*
-!external_refs/README.md
+# Local external references (not part of the repository)
+external_refs/
 
 # local ASR assets
 Software_RK3588/models/asr/
@@ -74,8 +73,5 @@ Software_RK3588/models/rkllm/*.rkllm
 Software_RK3588/models/tts/piper/*.onnx
 !Software_RK3588/models/tts/piper/*.onnx.json
 
-# vendored runtime assets:
-# keep the minimal espeak-ng runtime under Software_RK3588/vendor/,
-# but ignore package附带的文档/手册/编辑器资源，避免无意义增大提交体积
-Software_RK3588/vendor/espeak-ng/usr/share/
-Software_RK3588/vendor/espeak-ng/usr/bin/speak-ng
+# third-party runtime binaries must be installed by the user, not committed
+Software_RK3588/vendor/

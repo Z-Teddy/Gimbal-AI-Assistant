@@ -1,0 +1,12 @@
+extends: "runtime_voice_dialog.yaml"
+
+# Qwen1.5 对话实验路径：语义和对话 backend 同时切换模型与 Prompt profile。
+voice:
+  semantic:
+    rkllm:
+      model_path: "models/rkllm/Qwen1.5-0.5B-w8a8-rk3588.rkllm"
+      prompt_profile: "qwen15_plain"
+  chat:
+    rkllm:
+      model_path: "models/rkllm/Qwen1.5-0.5B-w8a8-rk3588.rkllm"
+      prompt_profile: "qwen15_plain"

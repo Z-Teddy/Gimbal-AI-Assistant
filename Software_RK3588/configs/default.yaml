@@ -99,6 +99,7 @@ voice:
       enabled: false
       runtime_path: ""
       model_path: ""
+      prompt_profile: "auto"
       max_context_len: 2048
       max_new_tokens: 128
       top_k: 1

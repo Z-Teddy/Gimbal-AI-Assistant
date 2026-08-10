@@ -19,7 +19,16 @@ from app.dialog.state import DialogState
 from app.llm.base import SemanticBackend, SemanticBackendOptions
 from app.llm.json_parser import parse_semantic_json_output
 from app.llm.mock_backend import MockSemanticBackend
-from app.llm.prompts import PROMPT_VERSION, build_semantic_json_prompt
+from app.llm.prompt_profiles import (
+    PROMPT_PROFILE_AUTO,
+    normalize_prompt_profile,
+    resolve_prompt_profile,
+)
+from app.llm.prompts import (
+    PROMPT_VERSION,
+    build_semantic_json_prompt,
+    get_semantic_prompt_version,
+)
 from app.llm.schema import IntentType, SemanticIntent
 from app.npu_scheduler import get_npu_scheduler
 
@@ -74,6 +83,7 @@ class RKLLMBackendConfig:
     enabled: bool = False
     runtime_path: str = ""
     model_path: str = ""
+    prompt_profile: str = PROMPT_PROFILE_AUTO
     max_context_len: int = 2048
     max_new_tokens: int = 128
     top_k: int = 1
@@ -99,6 +109,9 @@ class RKLLMBackendConfig:
             enabled=bool(cfg.get("enabled", False)),
             runtime_path=str(cfg.get("runtime_path", "")).strip(),
             model_path=str(cfg.get("model_path", "")).strip(),
+            prompt_profile=normalize_prompt_profile(
+                str(cfg.get("prompt_profile", PROMPT_PROFILE_AUTO))
+            ),
             max_context_len=max(1, int(cfg.get("max_context_len", 2048))),
             max_new_tokens=max(1, int(cfg.get("max_new_tokens", 128))),
             top_k=max(1, int(cfg.get("top_k", 1))),
@@ -117,6 +130,10 @@ class RKLLMBackendConfig:
             timeout_sec=max(0.1, float(cfg.get("timeout_sec", 15.0))),
             fallback_to_mock=bool(cfg.get("fallback_to_mock", True)),
         )
+
+    @property
+    def resolved_prompt_profile(self) -> str:
+        return resolve_prompt_profile(self.prompt_profile, self.model_path)
 
 
 class RKLLMRuntimeSession:
@@ -387,6 +404,8 @@ class RKLLMSemanticBackend(SemanticBackend):
         super().__init__(backend_name="rkllm", options=options)
         self.config = config
         self.logger = logger or logging.getLogger(__name__)
+        self.prompt_profile = config.resolved_prompt_profile
+        self.prompt_version = get_semantic_prompt_version(self.prompt_profile)
         self.mock_fallback = MockSemanticBackend(options=options)
         self.runtime = RKLLMRuntimeSession(config=config, logger=self.logger)
 
@@ -399,10 +418,11 @@ class RKLLMSemanticBackend(SemanticBackend):
         prompt = build_semantic_json_prompt(
             text,
             allow_status_query=self.options.allow_status_query,
+            prompt_profile=self.prompt_profile,
         )
         output_text, error_reason = self.runtime.generate(
             prompt,
-            prompt_version=PROMPT_VERSION,
+            prompt_version=self.prompt_version,
         )
 
         if error_reason:
@@ -427,6 +447,11 @@ class RKLLMSemanticBackend(SemanticBackend):
                 raw_output=output_text,
             )
 
+        intent.metadata["prompt_profile"] = self.prompt_profile
+        intent.metadata["prompt_version"] = self.prompt_version
+        if self.runtime.runtime_source:
+            intent.metadata["rkllm_runtime"] = self.runtime.runtime_source
+
         if intent.intent_type in {IntentType.UNKNOWN, IntentType.REJECTED}:
             self.logger.info(
                 "RKLLM backend 返回受控非执行意图: type=%s reason=%s",
@@ -436,7 +461,7 @@ class RKLLMSemanticBackend(SemanticBackend):
         return intent
 
     def probe_prompt(self, prompt: str) -> Tuple[str, str]:
-        return self.runtime.generate(prompt, prompt_version=PROMPT_VERSION)
+        return self.runtime.generate(prompt, prompt_version=self.prompt_version)
 
     def prewarm(self) -> None:
         reason = self.runtime.prewarm()
@@ -476,7 +501,8 @@ class RKLLMSemanticBackend(SemanticBackend):
 
         metadata = {
             "backend_error_reason": reason,
-            "prompt_version": PROMPT_VERSION,
+            "prompt_profile": self.prompt_profile,
+            "prompt_version": self.prompt_version,
         }
         if self.runtime.runtime_source:
             metadata["rkllm_runtime"] = self.runtime.runtime_source
@@ -500,7 +526,8 @@ class RKLLMSemanticBackend(SemanticBackend):
         metadata = dict(fallback_intent.metadata or {})
         metadata["backend_error_reason"] = reason
         metadata["backend_fallback"] = "mock"
-        metadata["prompt_version"] = PROMPT_VERSION
+        metadata["prompt_profile"] = self.prompt_profile
+        metadata["prompt_version"] = self.prompt_version
         if self.runtime.runtime_source:
             metadata["rkllm_runtime"] = self.runtime.runtime_source
         if raw_output:

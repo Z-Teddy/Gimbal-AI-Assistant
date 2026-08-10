@@ -19,6 +19,10 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from app.voice.semantic_resolver import VoiceCommandResolver
+from app.llm.prompt_profiles import (
+    PROMPT_PROFILE_AUTO,
+    SUPPORTED_RKLLM_PROMPT_PROFILES,
+)
 
 
 DEFAULT_CASES = [
@@ -128,6 +132,12 @@ def parse_args():
         "--rkllm-model-path",
         default="",
         help="RKLLM 模型文件路径（*.rkllm）",
+    )
+    parser.add_argument(
+        "--rkllm-prompt-profile",
+        choices=tuple(sorted(SUPPORTED_RKLLM_PROMPT_PROFILES)),
+        default=PROMPT_PROFILE_AUTO,
+        help="RKLLM Prompt profile；auto 根据模型文件名选择 Qwen1.5/Qwen2",
     )
     parser.add_argument(
         "--rkllm-timeout-sec",
@@ -394,6 +404,7 @@ def main() -> int:
         "enabled": args.backend == "rkllm",
         "runtime_path": args.rkllm_runtime_path,
         "model_path": args.rkllm_model_path,
+        "prompt_profile": args.rkllm_prompt_profile,
         "max_context_len": max(1, int(args.rkllm_max_context_len)),
         "max_new_tokens": max(1, int(args.rkllm_max_new_tokens)),
         "num_npu_core": max(1, int(args.rkllm_num_npu_core)),

@@ -24,10 +24,14 @@ else
   SYSTEMCTL_PREFIX=(sudo)
 fi
 
-if [[ -x "${SOFTWARE_DIR}/.venv/bin/python" ]]; then
+if [[ -n "${PYTHON_BIN:-}" && -x "${PYTHON_BIN}" ]]; then
+  PYTHON_BIN="${PYTHON_BIN}"
+elif [[ -x "${SOFTWARE_DIR}/.venv/bin/python" ]]; then
   PYTHON_BIN="${SOFTWARE_DIR}/.venv/bin/python"
 elif [[ -x "${SOFTWARE_DIR}/venv/bin/python" ]]; then
   PYTHON_BIN="${SOFTWARE_DIR}/venv/bin/python"
+elif [[ -n "${CONDA_PREFIX:-}" && -x "${CONDA_PREFIX}/bin/python" ]]; then
+  PYTHON_BIN="${CONDA_PREFIX}/bin/python"
 elif command -v python3 >/dev/null 2>&1; then
   PYTHON_BIN="$(command -v python3)"
 else

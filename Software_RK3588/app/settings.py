@@ -13,6 +13,8 @@ from typing import Any, Dict
 
 import yaml
 
+from app.llm.prompt_profiles import SUPPORTED_RKLLM_PROMPT_PROFILES
+
 
 CONFIG_EXTENDS_KEY = "extends"
 
@@ -173,6 +175,7 @@ DEFAULT_SETTINGS: Dict[str, Dict[str, Any]] = {
                 "enabled": False,
                 "runtime_path": "",
                 "model_path": "",
+                "prompt_profile": "auto",
                 "max_context_len": 2048,
                 "max_new_tokens": 128,
                 "top_k": 1,
@@ -216,6 +219,7 @@ DEFAULT_SETTINGS: Dict[str, Dict[str, Any]] = {
                 "enabled": False,
                 "runtime_path": "",
                 "model_path": "",
+                "prompt_profile": "auto",
                 "max_context_len": 2048,
                 "max_new_tokens": 128,
                 "top_k": 1,
@@ -509,6 +513,11 @@ def _validate_settings(settings: Dict[str, Any]) -> None:
     _require_bool(voice_semantic_rkllm, "enabled")
     _require_optional_str(voice_semantic_rkllm, "runtime_path")
     _require_optional_str(voice_semantic_rkllm, "model_path")
+    if _require_str(voice_semantic_rkllm, "prompt_profile") not in SUPPORTED_RKLLM_PROMPT_PROFILES:
+        raise ValueError(
+            "配置项 'voice.semantic.rkllm.prompt_profile' 仅支持 "
+            f"{sorted(SUPPORTED_RKLLM_PROMPT_PROFILES)}"
+        )
     _require_int(voice_semantic_rkllm, "max_context_len", minimum=1)
     _require_int(voice_semantic_rkllm, "max_new_tokens", minimum=1)
     _require_int(voice_semantic_rkllm, "top_k", minimum=1)
@@ -550,6 +559,11 @@ def _validate_settings(settings: Dict[str, Any]) -> None:
     _require_bool(voice_chat_rkllm, "enabled")
     _require_optional_str(voice_chat_rkllm, "runtime_path")
     _require_optional_str(voice_chat_rkllm, "model_path")
+    if _require_str(voice_chat_rkllm, "prompt_profile") not in SUPPORTED_RKLLM_PROMPT_PROFILES:
+        raise ValueError(
+            "配置项 'voice.chat.rkllm.prompt_profile' 仅支持 "
+            f"{sorted(SUPPORTED_RKLLM_PROMPT_PROFILES)}"
+        )
     _require_int(voice_chat_rkllm, "max_context_len", minimum=1)
     _require_int(voice_chat_rkllm, "max_new_tokens", minimum=1)
     _require_int(voice_chat_rkllm, "top_k", minimum=1)

@@ -4,11 +4,14 @@
 
 本文描述 RK3588 与 STM32 之间的串口通信协议规范。
 
-协议服务于 v5.0 的三条运行路径：
+协议服务于 v5.1 的运行配置：
 
 - `configs/runtime_tracking.yaml`
 - `configs/runtime_voice.yaml`
+- `configs/runtime_voice_qwen15.yaml`
 - `configs/runtime_voice_dialog.yaml`
+- `configs/runtime_voice_dialog_qwen15.yaml`
+- `configs/runtime_voice_rkllm_dev.yaml`
 
 **重要说明**：
 
@@ -298,5 +301,7 @@ STM32 设有两层超时保护：
 
 ## 参考文档
 
+- 硬件清单与接线：[hardware_setup.md](hardware_setup.md)
 - 系统整体架构：[system_architecture.md](system_architecture.md)
 - 部署与运行说明：[deployment_orangepi.md](deployment_orangepi.md)
+- 测试与诊断：[testing.md](testing.md)
